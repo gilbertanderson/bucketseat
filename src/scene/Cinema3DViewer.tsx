@@ -1,14 +1,58 @@
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
+import Typography from '@mui/material/Typography';
 import { OrbitControls } from '@react-three/drei';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { createXRStore, useXR, useXRInputSourceState, XR, XROrigin } from '@react-three/xr';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { scoreSeatCell } from '../../shared/scoring';
 import type { SeatCell, SeatMapGrid } from '../../shared/schema';
+import { FONT } from './fonts';
+import { Btn, Label, PanelBg } from './ui3d';
+
+// Self-hosted WebXR controller & hand models (copied by scripts/copy-xr-profiles.mjs) — zero CDN calls.
+const baseAssetPath =
+  typeof location !== 'undefined' ? new URL(`${import.meta.env.BASE_URL}xr-profiles/`, location.href).href : '/xr-profiles/';
+
+export const cinemaXrStore = createXRStore({
+  frameRate: 'high',
+  offerSession: false,
+  baseAssetPath,
+  emulate: import.meta.env.DEV ? { type: 'metaQuest3', syntheticEnvironment: false } : false,
+});
+
+export type VRSupport = 'checking' | 'vr' | 'none' | 'no-webxr';
+
+export function useVRSupport(): VRSupport {
+  const [support, setSupport] = useState<VRSupport>('checking');
+  useEffect(() => {
+    const xr = (navigator as Navigator & { xr?: XRSystem }).xr;
+    if (!xr || typeof xr.isSessionSupported !== 'function') {
+      setSupport('no-webxr');
+      return;
+    }
+    let alive = true;
+    xr.isSessionSupported('immersive-vr')
+      .then((ok) => alive && setSupport(ok ? 'vr' : 'none'))
+      .catch(() => alive && setSupport('none'));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return support;
+}
 
 interface Props {
   grid: SeatMapGrid;
+  venueName: string;
+  showTitle: string;
   selectedSeatIds: string[];
   zoomedSeatId: string | null;
   onSelectSeat: (seatId: string) => void;
+  onPickBest: () => void;
+  onExitZoom: () => void;
 }
 
 const SEAT_W = 0.72;
@@ -34,13 +78,7 @@ function seatColor(cell: SeatCell, isSelected: boolean): string {
   return '#56B4E9';
 }
 
-function CameraRig({
-  grid,
-  zoomedSeatId,
-}: {
-  grid: SeatMapGrid;
-  zoomedSeatId: string | null;
-}) {
+function FlatCameraRig({ grid, zoomedSeatId }: { grid: SeatMapGrid; zoomedSeatId: string | null }) {
   const { camera } = useThree();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const controlsRef = useRef<any>(null);
@@ -55,7 +93,7 @@ function CameraRig({
     [grid.rows],
   );
   const overviewTarget = useMemo(
-    () => new THREE.Vector3(0, 1.6 + grid.rows * 0.12, FIRST_ROW_Z + (grid.rows * ROW_SPACING) * 0.35),
+    () => new THREE.Vector3(0, 1.6 + grid.rows * 0.12, FIRST_ROW_Z + grid.rows * ROW_SPACING * 0.35),
     [grid.rows],
   );
 
@@ -122,7 +160,175 @@ function CameraRig({
   );
 }
 
-function Auditorium({ grid, selectedSeatIds, onSelectSeat }: Omit<Props, 'zoomedSeatId'>) {
+/** Comfort black fade sphere during VR seat teleports so headset visitors never feel camera motion sickness. */
+function VRFader({ fade }: { fade: { current: number } }) {
+  const gl = useThree((s) => s.gl);
+  const mesh = useRef<THREE.Mesh>(null);
+  const mat = useMemo(
+    () => new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, depthTest: false, side: THREE.BackSide }),
+    [],
+  );
+  useFrame(() => {
+    const m = mesh.current;
+    if (!m) return;
+    m.position.copy(gl.xr.getCamera().position);
+    mat.opacity = fade.current;
+    m.visible = fade.current > 0.01;
+  });
+  return (
+    <mesh ref={mesh} material={mat} renderOrder={999}>
+      <sphereGeometry args={[0.25, 16, 12]} />
+    </mesh>
+  );
+}
+
+/** Floating Meta Quest / PC VR seat-inspector HUD with live source attribution and one-trigger controls. */
+function VRSeatHud({
+  grid,
+  venueName,
+  showTitle,
+  selectedSeatIds,
+  zoomedSeatId,
+  onPickBest,
+  onExitZoom,
+  hidden,
+  onToggleHidden,
+}: {
+  grid: SeatMapGrid;
+  venueName: string;
+  showTitle: string;
+  selectedSeatIds: string[];
+  zoomedSeatId: string | null;
+  onPickBest: () => void;
+  onExitZoom: () => void;
+  hidden: boolean;
+  onToggleHidden: () => void;
+}) {
+  const seat = zoomedSeatId ? grid.cells.find((c) => c.id === zoomedSeatId) ?? null : null;
+  const scored = seat ? scoreSeatCell(seat, grid.rows, grid.cols) : null;
+  const exitVR = () => {
+    void cinemaXrStore.getState().session?.end();
+  };
+
+  if (hidden) {
+    return <Btn label="Show panel (B/Y)" onClick={onToggleHidden} w={0.22} h={0.055} />;
+  }
+
+  return (
+    <group>
+      <PanelBg w={0.56} h={0.44} />
+      <Label position={[-0.25, 0.19, 0.002]} size={0.022} font={FONT.strong} color="#6cb2ff" maxWidth={0.5}>
+        {showTitle}
+      </Label>
+      <Label position={[-0.25, 0.15, 0.002]} size={0.015} color="#a9a9a3" maxWidth={0.5}>
+        {venueName}
+      </Label>
+      <Label position={[-0.25, 0.105, 0.002]} size={0.017} font={FONT.strong} maxWidth={0.5}>
+        {seat
+          ? `Seated: ${selectedSeatIds.join(', ')} · Sightline ${scored?.score ?? 0}/100`
+          : 'Point & pull trigger on any open seat'}
+      </Label>
+      <Label position={[-0.25, 0.055, 0.002]} size={0.014} color="#ececea" maxWidth={0.5}>
+        {scored ? scored.reason : 'Selecting a seat teleports you directly to its view.'}
+      </Label>
+      <Label position={[-0.25, -0.015, 0.002]} size={0.013} color="#9ccbff" maxWidth={0.5}>
+        {`Source: ${grid.source.fullName} · 3D room: BucketSeat estimate`}
+      </Label>
+      <Btn label="Best seats" onClick={onPickBest} position={[-0.14, -0.095, 0.002]} w={0.23} h={0.052} active />
+      <Btn
+        label={zoomedSeatId ? 'Overview' : 'Seated view'}
+        onClick={() => (zoomedSeatId ? onExitZoom() : onPickBest())}
+        position={[0.14, -0.095, 0.002]}
+        w={0.23}
+        h={0.052}
+      />
+      <Btn label="Hide panel" onClick={onToggleHidden} position={[-0.14, -0.165, 0.002]} w={0.23} h={0.05} />
+      <Btn label="Exit VR" onClick={exitVR} position={[0.14, -0.165, 0.002]} w={0.23} h={0.05} />
+    </group>
+  );
+}
+
+/** Manages <XROrigin> teleportation, B/Y panel toggle, and comfort fade inside Meta Quest / OpenXR VR. */
+function VRRig({
+  grid,
+  venueName,
+  showTitle,
+  selectedSeatIds,
+  zoomedSeatId,
+  onPickBest,
+  onExitZoom,
+}: Omit<Props, 'onSelectSeat'>) {
+  const gl = useThree((s) => s.gl);
+  const left = useXRInputSourceState('controller', 'left');
+  const right = useXRInputSourceState('controller', 'right');
+  const wasPressed = useRef(false);
+  const [hidden, setHidden] = useState(false);
+
+  const wantKey = zoomedSeatId ?? 'overview';
+  const [shown, setShown] = useState<{ key: string; seatId: string | null; head: number }>({
+    key: wantKey,
+    seatId: zoomedSeatId,
+    head: 1.55,
+  });
+  const fade = useRef(0);
+
+  useFrame((_, dt) => {
+    // B or Y button toggles the floating panel cleanly inside Quest.
+    const pressed = [left, right].some((c) => {
+      const pad = c?.gamepad as Record<string, { state?: string }> | undefined;
+      return pad?.['b-button']?.state === 'pressed' || pad?.['y-button']?.state === 'pressed';
+    });
+    if (pressed && !wasPressed.current) setHidden((h) => !h);
+    wasPressed.current = pressed;
+
+    if (shown.key !== wantKey) {
+      fade.current = Math.min(1, fade.current + dt * 5);
+      if (fade.current >= 1) {
+        const head = gl.xr.getCamera().position.y || 1.55;
+        setShown({ key: wantKey, seatId: zoomedSeatId, head });
+      }
+    } else {
+      fade.current = Math.max(0, fade.current - dt * 4);
+    }
+  });
+
+  const cell = shown.seatId ? grid.cells.find((c) => c.id === shown.seatId) ?? null : null;
+  const originPos: [number, number, number] = cell
+    ? (() => {
+        const [x, y, z] = seatWorldPos(cell, grid.cols);
+        return [x, y + EYE_OFFSET_Y - shown.head, z];
+      })()
+    : [0, Math.max(1.2, grid.rows * ROW_RISE + 0.6), FIRST_ROW_Z + grid.rows * ROW_SPACING + 2.2];
+
+  // Face directly toward the screen/stage (-Z) from the seat.
+  const originYaw = cell
+    ? (() => {
+        const [x, , z] = seatWorldPos(cell, grid.cols);
+        return Math.atan2(x, z + 0.5);
+      })()
+    : 0;
+
+  return (
+    <XROrigin position={originPos} rotation-y={originYaw}>
+      <group position={[-0.46, Math.max(0.9, shown.head - 0.34), -0.62]} rotation-y={0.52} rotation-x={-0.18}>
+        <VRSeatHud
+          grid={grid}
+          venueName={venueName}
+          showTitle={showTitle}
+          selectedSeatIds={selectedSeatIds}
+          zoomedSeatId={zoomedSeatId}
+          onPickBest={onPickBest}
+          onExitZoom={onExitZoom}
+          hidden={hidden}
+          onToggleHidden={() => setHidden((h) => !h)}
+        />
+      </group>
+      <VRFader fade={fade} />
+    </XROrigin>
+  );
+}
+
+function Auditorium({ grid, selectedSeatIds, onSelectSeat }: Pick<Props, 'grid' | 'selectedSeatIds' | 'onSelectSeat'>) {
   const selected = useMemo(() => new Set(selectedSeatIds), [selectedSeatIds]);
   const width = Math.max(11, grid.cols * COL_SPACING + 2.4);
   const depth = FIRST_ROW_Z + grid.rows * ROW_SPACING + 2.4;
@@ -134,12 +340,10 @@ function Auditorium({ grid, selectedSeatIds, onSelectSeat }: Omit<Props, 'zoomed
 
   return (
     <group>
-      {/* Ambient + warm stage/screen glow */}
       <ambientLight intensity={0.48} />
       <directionalLight position={[0, 12, 8]} intensity={0.7} />
       <pointLight position={[0, 4.2, 1.2]} intensity={1.8} distance={24} color={isStage ? '#ffb866' : '#8ec5ff'} />
 
-      {/* Floor & stepped risers */}
       <mesh position={[0, -0.05, depth / 2 - 1]} receiveShadow>
         <boxGeometry args={[width + 1, 0.1, depth + 2]} />
         <meshStandardMaterial color="#14151a" roughness={0.9} />
@@ -151,7 +355,6 @@ function Auditorium({ grid, selectedSeatIds, onSelectSeat }: Omit<Props, 'zoomed
         </mesh>
       ))}
 
-      {/* Side & back walls */}
       <mesh position={[-width / 2, 4.4, depth / 2 - 1]}>
         <boxGeometry args={[0.2, 9, depth + 2]} />
         <meshStandardMaterial color="#101116" roughness={0.95} />
@@ -161,7 +364,6 @@ function Auditorium({ grid, selectedSeatIds, onSelectSeat }: Omit<Props, 'zoomed
         <meshStandardMaterial color="#101116" roughness={0.95} />
       </mesh>
 
-      {/* Screen or Stage */}
       {isStage ? (
         <group position={[0, 0.7, -0.4]}>
           <mesh>
@@ -186,7 +388,6 @@ function Auditorium({ grid, selectedSeatIds, onSelectSeat }: Omit<Props, 'zoomed
         </group>
       )}
 
-      {/* Interactive seats */}
       {seats.map((cell) => {
         const [x, y, z] = seatWorldPos(cell, grid.cols);
         const isSel = selected.has(cell.id);
@@ -201,7 +402,6 @@ function Auditorium({ grid, selectedSeatIds, onSelectSeat }: Omit<Props, 'zoomed
               if (canClick) onSelectSeat(cell.id);
             }}
           >
-            {/* Seat cushion */}
             <mesh position={[0, 0.22, 0]}>
               <boxGeometry args={[SEAT_W, 0.18, SEAT_D]} />
               <meshStandardMaterial
@@ -211,7 +411,6 @@ function Auditorium({ grid, selectedSeatIds, onSelectSeat }: Omit<Props, 'zoomed
                 roughness={0.5}
               />
             </mesh>
-            {/* Seat backrest */}
             <mesh position={[0, 0.54, SEAT_D * 0.36]}>
               <boxGeometry args={[SEAT_W, 0.54, 0.14]} />
               <meshStandardMaterial
@@ -228,27 +427,111 @@ function Auditorium({ grid, selectedSeatIds, onSelectSeat }: Omit<Props, 'zoomed
   );
 }
 
-/**
- * Lazy-loaded procedural 3D cinema / concert auditorium.
- * Selecting any open seat immediately glides the camera to that seat's seated first-person view.
- */
-export default function Cinema3DViewer({ grid, selectedSeatIds, zoomedSeatId, onSelectSeat }: Props) {
+function SceneContent(props: Props) {
+  const inXR = useXR((s) => s.mode != null);
   return (
-    <div
-      className="cinema3d-frame"
-      data-testid="cinema-3d-viewer"
-      data-zoomed-seat={zoomedSeatId ?? ''}
-      style={{ width: '100%', height: 320, borderRadius: 12, overflow: 'hidden', background: '#0b0c10', position: 'relative' }}
-    >
-      <Canvas
-        dpr={[1, 1.5]}
-        camera={{ fov: 54, near: 0.1, far: 120, position: [0, 9.5, FIRST_ROW_Z + grid.rows * ROW_SPACING + 4.8] }}
-        gl={{ antialias: true }}
+    <>
+      <color attach="background" args={['#0b0c10']} />
+      <Auditorium grid={props.grid} selectedSeatIds={props.selectedSeatIds} onSelectSeat={props.onSelectSeat} />
+      {inXR ? (
+        <VRRig
+          grid={props.grid}
+          venueName={props.venueName}
+          showTitle={props.showTitle}
+          selectedSeatIds={props.selectedSeatIds}
+          zoomedSeatId={props.zoomedSeatId}
+          onPickBest={props.onPickBest}
+          onExitZoom={props.onExitZoom}
+        />
+      ) : (
+        <FlatCameraRig grid={props.grid} zoomedSeatId={props.zoomedSeatId} />
+      )}
+    </>
+  );
+}
+
+const VR_NOTES: Record<VRSupport, string> = {
+  checking: 'Checking for a VR headset…',
+  vr: 'Headset ready. Enter VR to sit at true scale; point & trigger any open seat.',
+  none: 'No headset detected. Open in Meta Quest Browser or Chrome/Edge with OpenXR.',
+  'no-webxr': 'Desktop/mobile 3D view. Open in Meta Quest Browser for immersive VR.',
+};
+
+/**
+ * Lazy-loaded procedural 3D cinema / concert auditorium supporting:
+ * - Desktop & mobile web (select any open seat to smoothly zoom into its first-person view)
+ * - Meta Quest & PC VR via WebXR (Enter VR teleports into the selected seat at true scale, with trigger seat-picking)
+ */
+export default function Cinema3DViewer(props: Props) {
+  const support = useVRSupport();
+  const [vrError, setVrError] = useState<string | null>(null);
+
+  // Synchronous click handler required by WebXR user-gesture policy on Meta Quest & Chrome.
+  const handleEnterVR = () => {
+    setVrError(null);
+    cinemaXrStore.enterVR().catch((err: Error) => setVrError(err?.message || 'Could not start VR session'));
+  };
+
+  return (
+    <Box>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1, gap: 1, flexWrap: 'wrap' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          <Chip
+            size="small"
+            color={props.zoomedSeatId ? 'primary' : 'default'}
+            label={props.zoomedSeatId ? `First-person view · Seat ${props.zoomedSeatId}` : '3D Auditorium overview'}
+          />
+          {props.zoomedSeatId && (
+            <Button size="small" variant="outlined" onClick={props.onExitZoom} sx={{ minHeight: 36 }}>
+              Back to overview (Esc)
+            </Button>
+          )}
+        </Box>
+        <Button
+          size="small"
+          variant="contained"
+          disabled={support !== 'vr'}
+          onClick={handleEnterVR}
+          data-testid="enter-vr-button"
+          sx={{ minHeight: 36 }}
+        >
+          Enter VR
+        </Button>
+      </Box>
+
+      <div
+        className="cinema3d-frame"
+        data-testid="cinema-3d-viewer"
+        data-zoomed-seat={props.zoomedSeatId ?? ''}
+        style={{
+          width: '100%',
+          height: 320,
+          borderRadius: 12,
+          overflow: 'hidden',
+          background: '#0b0c10',
+          position: 'relative',
+          touchAction: 'none',
+        }}
       >
-        <color attach="background" args={['#0b0c10']} />
-        <Auditorium grid={grid} selectedSeatIds={selectedSeatIds} onSelectSeat={onSelectSeat} />
-        <CameraRig grid={grid} zoomedSeatId={zoomedSeatId} />
-      </Canvas>
-    </div>
+        <Canvas
+          dpr={[1, 1.5]}
+          camera={{ fov: 54, near: 0.1, far: 120, position: [0, 9.5, FIRST_ROW_Z + props.grid.rows * ROW_SPACING + 4.8] }}
+          gl={{ antialias: true }}
+        >
+          <XR store={cinemaXrStore}>
+            <SceneContent {...props} />
+          </XR>
+        </Canvas>
+      </div>
+
+      <Typography
+        variant="caption"
+        color={vrError ? 'error' : 'text.secondary'}
+        data-testid="vr-status-note"
+        sx={{ display: 'block', mt: 0.75 }}
+      >
+        {vrError ? `Could not start VR: ${vrError}` : VR_NOTES[support]}
+      </Typography>
+    </Box>
   );
 }
