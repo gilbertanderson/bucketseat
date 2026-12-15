@@ -1,0 +1,148 @@
+/* The 3D venue view (the original BucketSeat hall), scoped to .immersive so it can't restyle the finder. */
+.immersive { color-scheme: dark;
+  --bg: #0b0910;
+  --panel: #14111ce8;
+  --line: #2d2740;
+  --ink: #f4f1fa;
+  --dim: #b2abc6;
+  --mute: #7d7593;
+  --accent: #e69f00;
+  --accent-ink: #1a1206;
+  --sky: #56b4e9;
+  --held: #f0e442;
+  --owned: #cc79a7;
+  --r: 12px; }
+.immersive, .immersive * { box-sizing: border-box; min-width: 0; }
+.immersive #stage { position: fixed; inset: 0; }
+.immersive #stage canvas { display: block; outline: none; touch-action: none; }
+.immersive h1, .immersive h2, .immersive h3, .immersive h4 { font-family: 'Space Grotesk', Inter, sans-serif; margin: 0; }
+.immersive button { font: 600 14px Inter, sans-serif; color: var(--ink); background: #221d30; border: 1px solid var(--line);
+  border-radius: 10px; min-height: 44px; padding: 0 14px; cursor: pointer; }
+.immersive button:hover:not(:disabled) { border-color: #5b5078; }
+.immersive button:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+.immersive button:disabled { opacity: 0.45; cursor: not-allowed; }
+.immersive button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.immersive button[aria-pressed='true'], .immersive button[aria-selected='true'] { border-color: var(--accent); background: #2f2518; }
+.immersive header { position: fixed; left: 22px; top: 16px; pointer-events: none; max-width: calc(100% - 440px); }
+.immersive header h1 { font-size: 30px; line-height: 1.05; letter-spacing: 0.2px; }
+.immersive header h1 b { color: var(--accent); }
+.immersive header p { margin: 4px 0 0; color: var(--dim); max-width: 40ch; }
+.immersive #xr { position: fixed; left: 22px; bottom: 40px; display: flex; gap: 10px; align-items: center; max-width: calc(100% - 440px);
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 6px 12px 6px 6px; backdrop-filter: blur(10px); }
+.immersive .xrnote { color: var(--dim); font-size: 13px; max-width: 46ch; }
+.immersive footer { position: fixed; left: 22px; bottom: 10px; color: var(--dim); font-size: 12px; text-shadow: 0 1px 3px #000, 0 0 8px #000; }
+.immersive footer a { color: var(--dim); }
+.immersive .bar { position: fixed; left: 22px; bottom: 108px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; max-width: calc(100% - 440px);
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 8px; backdrop-filter: blur(10px); }
+.immersive .bar button { min-height: 36px; font-size: 13px; padding: 0 11px; }
+.immersive .bar .live { font: 700 11px Inter, sans-serif; letter-spacing: 1px; color: #fff; background: #d1342a; border-radius: 6px; padding: 3px 7px; }
+.immersive .bar .hint { color: var(--mute); font-size: 12px; padding: 0 4px; }
+.immersive aside { position: fixed; right: 16px; top: 16px; bottom: 16px; width: 384px; display: flex; flex-direction: column;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 16px; backdrop-filter: blur(12px); overflow: hidden; }
+.immersive .events { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(128px, 1fr); gap: 6px; padding: 12px 12px 8px; border-bottom: 1px solid var(--line); overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: thin; }
+.immersive .events button { scroll-snap-align: start; }
+.immersive .events button { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; text-align: left; padding: 8px 10px; min-height: 56px; }
+.immersive .ev-title { font: 700 14px 'Space Grotesk', sans-serif; }
+.immersive .ev-date { font-weight: 400; font-size: 11.5px; color: var(--dim); }
+.immersive .scroll { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+.immersive .ev-kind { margin: 0; color: var(--dim); font-size: 13.5px; }
+.immersive .legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--dim); }
+.immersive .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.immersive .group { display: flex; align-items: center; gap: 6px; }
+.immersive .group > span { color: var(--dim); font-size: 13px; margin-right: 2px; }
+.immersive .group button { min-width: 44px; padding: 0; }
+.immersive .group output { min-width: 22px; text-align: center; font-weight: 600; }
+.immersive .group .best { margin-left: auto; padding: 0 14px; }
+.immersive .card { background: #1b1726; border: 1px solid var(--line); border-radius: var(--r); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.immersive .card.empty p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; }
+.immersive .card h3 { font-size: 16px; }
+.immersive .card-head { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; }
+.immersive .meta { margin: 2px 0 0; color: var(--dim); font-size: 13px; }
+.immersive .reason { margin: 0; font-size: 14px; }
+.immersive .score { text-align: right; min-width: 64px; }
+.immersive .score-num { font: 700 26px/1 'Space Grotesk', sans-serif; color: var(--accent); }
+.immersive .score-bar { height: 5px; background: #2a2438; border-radius: 3px; margin-top: 6px; overflow: hidden; }
+.immersive .score-bar span { display: block; height: 100%; background: var(--accent); }
+.immersive .row { display: flex; gap: 8px; flex-wrap: wrap; }
+.immersive .row button { flex: 1; }
+.immersive .compare h4 { font-size: 13px; color: var(--dim); font-family: Inter, sans-serif; font-weight: 600; margin-bottom: 6px; }
+.immersive .chips { display: flex; flex-direction: column; gap: 6px; }
+.immersive .chip { display: flex; gap: 6px; align-items: center; justify-content: flex-start; font-weight: 400; }
+.immersive .chip[aria-current='true'] { border-color: var(--sky); }
+.immersive .chip-score { margin-left: auto; font-weight: 700; color: var(--accent); }
+.immersive .notice { margin: 0; color: var(--held); font-size: 13.5px; }
+.immersive .cart { padding: 12px 14px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.immersive .cart.held > div:first-child { display: flex; justify-content: space-between; gap: 8px; }
+.immersive .cart .timer { color: var(--held); font-variant-numeric: tabular-nums; }
+.immersive button.wide { width: 100%; }
+.immersive .modal { position: fixed; inset: 0; background: #05040acc; display: grid; place-items: center; padding: 16px; z-index: 10; }
+.immersive .sheet, .immersive .ticket { width: min(440px, 100%); background: #17131f; border: 1px solid var(--line); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+.immersive .lines { list-style: none; margin: 0; padding: 0; font-size: 14px; }
+.immersive .lines li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.immersive .lines .total { font-weight: 700; border-bottom: 0; }
+.immersive .demo-note { margin: 0; color: var(--mute); font-size: 12.5px; }
+.immersive .ticket { position: relative; overflow: hidden; background: linear-gradient(160deg, #221a2f, #17131f 60%); border-color: #4a3d62; }
+.immersive .watermark { position: absolute; right: -30px; top: 40px; transform: rotate(-24deg); font: 800 92px 'Space Grotesk', sans-serif; color: #ffffff0d; pointer-events: none; }
+.immersive .tk-brand { margin: 0; font: 700 12px Inter, sans-serif; letter-spacing: 1.5px; color: var(--accent); }
+.immersive .bars { display: flex; gap: 3px; height: 44px; align-items: stretch; }
+.immersive .bars span { background: #e9e4f3; border-radius: 1px; }
+.immersive .tk-no { margin: 0; font-variant-numeric: tabular-nums; color: var(--dim); }
+.immersive .tip { position: fixed; pointer-events: none; background: #120f19f0; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; display: flex; flex-direction: column; z-index: 5; }
+.immersive .tip span { color: var(--dim); }
+.immersive.ui-hidden header, .immersive.ui-hidden #xr, .immersive.ui-hidden aside, .immersive.ui-hidden .bar, .immersive.ui-hidden footer { display: none; }
+.immersive .showui { position: fixed; top: 16px; right: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+.immersive .showui button { pointer-events: auto; background: var(--panel); backdrop-filter: blur(10px); }
+.immersive .showui-hint { margin: 0; max-width: 30ch; text-align: right; color: var(--dim); font-size: 13px;
+  text-shadow: 0 1px 3px #000, 0 0 8px #000; animation: showui-fade 0.4s ease 4s forwards; }
+@keyframes showui-fade { to { opacity: 0; } }
+@media (max-width: 760px) {
+.immersive header { max-width: none; right: 16px; }
+.immersive header h1 { font-size: 22px; }
+.immersive header p { display: none; }
+.immersive aside { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; height: 50vh; }
+.immersive #xr { top: 52px; bottom: auto; left: 16px; max-width: calc(100% - 32px); }
+.immersive .xrnote { display: none; }
+.immersive .bar { left: 8px; right: 8px; bottom: calc(50vh + 16px); max-width: none; }
+.immersive .bar .hint { display: none; }
+.immersive footer { display: none; }
+.immersive .tip { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+.immersive, .immersive * { transition: none !important; animation: none !important; }
+}
+
+
+/* Root of the overlay: it sits over the finder and takes the whole screen. */
+.immersive {
+  position: fixed; inset: 0; z-index: 1400; overflow: hidden; isolation: isolate;
+  background: var(--bg); color: var(--ink); font: 15px/1.5 Inter, system-ui, sans-serif; color-scheme: dark;
+}
+.immersive header { pointer-events: none; }
+.immersive header .back { pointer-events: auto; margin-bottom: 10px; background: var(--panel); backdrop-filter: blur(10px); }
+.immersive a.button {
+  display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
+  font: 600 14px Inter, sans-serif; color: var(--ink); background: #221d30; border: 1px solid var(--line);
+  border-radius: 10px; min-height: 44px; padding: 0 14px;
+}
+.immersive a.button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.immersive a.button:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+.immersive .show-head { padding: 14px 14px 10px; border-bottom: 1px solid var(--line); }
+.immersive .show-head h2 { font-size: 18px; line-height: 1.2; }
+.immersive .cart .meta { margin: 0; }
+@media (max-width: 760px) {
+  .immersive header { top: 10px; left: 10px; }
+  .immersive header .back { margin-bottom: 0; }
+  .immersive header h1 { display: none; }
+  .immersive #xr { top: 10px; right: 10px; left: auto; padding: 4px; }
+}
+@media (min-width: 761px) {
+  .immersive .bar { bottom: 24px; }
+  .immersive #xr { top: 128px; bottom: auto; }
+}
+/* Phones: the broadcast controls become one scrolling row so the hall stays visible above the booking sheet. */
+@media (max-width: 760px) {
+  .immersive aside { height: 46vh; }
+  .immersive .bar { flex-wrap: nowrap; overflow-x: auto; bottom: calc(46vh + 14px); padding: 6px; scrollbar-width: none; }
+  .immersive .bar button { flex-shrink: 0; }
+}
+.immersive .bar .live { flex-shrink: 0; }

@@ -3,7 +3,7 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
-import { lazy, Suspense, useEffect, useMemo } from 'react';
+import { lazy, Suspense, useMemo } from 'react';
 import { scoreSeatCell } from '../../shared/scoring';
 import type { AggregatedOccurrence, ProviderOffer, SourceRef } from '../data/sources';
 import { SourceButton } from './AvailabilityChip';
@@ -40,14 +40,6 @@ export function SeatMapPicker({
 }: Props) {
   const grid = offer.seatMap;
   const summary = offer.seatSummary;
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && zoomedSeatId) onExitZoom();
-    };
-    addEventListener('keydown', onKey);
-    return () => removeEventListener('keydown', onKey);
-  }, [zoomedSeatId, onExitZoom]);
 
   const estimateSource: SourceRef = useMemo(
     () => ({
@@ -109,7 +101,7 @@ export function SeatMapPicker({
     <Paper
       variant="outlined"
       data-testid="seat-map-picker"
-      sx={{ mt: 2, p: { xs: 1.5, sm: 2.5 }, borderRadius: 3, bgcolor: 'background.default' }}
+      sx={{ p: { xs: 1.5, sm: 2.5 }, borderRadius: { xs: 0, sm: 3 }, border: { xs: 0, sm: undefined }, bgcolor: 'background.default', minHeight: '100%' }}
     >
       {/* Header + dual provenance pills */}
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1.5, flexWrap: 'wrap', mb: 2 }}>
@@ -143,10 +135,9 @@ export function SeatMapPicker({
         </Alert>
       )}
 
-      {/* Side-by-side 2D Interactive Seat Map + First-Person 3D Perspective */}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1.15fr' }, gap: 2.5, alignItems: 'start' }}>
-        {/* 2D Seat Picker */}
-        <Box>
+      {/* Step 1: a plain seat map. Step 2: once a seat is picked, the 3D view from that seat takes over. */}
+      <Box>
+        <Box sx={{ display: zoomedSeatId ? 'none' : 'block' }}>
           <Box
             sx={{
               textAlign: 'center',
@@ -229,15 +220,16 @@ export function SeatMapPicker({
           </Box>
 
           <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', mt: 1, fontSize: 12, color: 'text.secondary' }}>
-            <span>Tap or click any open seat to zoom into its 3D / VR view</span>
+            <span>Pick a seat to see the view from it in 3D.</span>
           </Box>
         </Box>
 
-        {/* First-person 3D & Meta VR perspective */}
+        {/* First-person 3D & Meta VR perspective, shown after a seat is picked */}
+        {zoomedSeatId && (
         <Box>
           <Suspense
             fallback={
-              <Box sx={{ height: 320, display: 'grid', placeItems: 'center', borderRadius: 3, bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider' }}>
+              <Box sx={{ height: { xs: '52vh', md: '60vh' }, display: 'grid', placeItems: 'center', borderRadius: 3, bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider' }}>
                 <Typography variant="body2" color="text.secondary">Loading 3D / VR auditorium…</Typography>
               </Box>
             }
@@ -275,6 +267,7 @@ export function SeatMapPicker({
             />
           </Box>
         </Box>
+        )}
       </Box>
     </Paper>
   );

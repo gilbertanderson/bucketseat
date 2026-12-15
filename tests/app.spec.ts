@@ -22,19 +22,61 @@ test.describe('BucketSeat v2 — Web, Mobile & Meta VR', () => {
     await expect(page.getByRole('group', { name: /About this data from Alamo Drafthouse Cinema/i })).toBeVisible();
     await page.keyboard.press('Escape');
 
-    // Select-to-zoom 3D seat picker
-    await page.getByRole('button', { name: 'Pick seats in 3D' }).first().click();
+    // Movie seats: a plain seat map first, then the 3D view from the picked seat
+    await page.getByRole('button', { name: 'Pick seats', exact: true }).first().click();
     const picker = page.getByTestId('seat-map-picker');
     await expect(picker).toBeVisible();
-    await expect(picker.getByTestId('enter-vr-button')).toBeVisible();
+    await expect(page.getByTestId('cinema-3d-viewer')).toHaveCount(0);
 
     const firstOpenSeat = picker.locator('button[data-seat-id]:not([disabled])').first();
     await firstOpenSeat.click();
     await expect(picker.getByText(/First-person view · Seat/i)).toBeVisible();
+    await expect(page.getByTestId('cinema-3d-viewer')).toBeVisible();
 
+    // Escape steps back to the map, a second Escape closes the picker
     await page.keyboard.press('Escape');
-    await expect(picker.getByText('3D Auditorium overview')).toBeVisible();
+    await expect(picker.locator('button[data-seat-id]').first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(picker).toBeHidden();
     expect(errors).toEqual([]);
+  });
+
+  test('desktop web: a concert opens the full-screen 3D venue and comes back', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto('/bucketseat/');
+    await page.getByRole('tab', { name: 'Concerts' }).click();
+    await page.getByRole('button', { name: 'Pick seats', exact: true }).first().click();
+
+    const venue = page.getByTestId('immersive-venue');
+    await expect(venue).toBeVisible();
+    await expect(venue.getByRole('heading', { name: 'Khruangbin' })).toBeVisible();
+    await expect(venue.getByRole('link', { name: /on Ticketmaster|on SeatGeek/ })).toBeVisible();
+
+    await venue.getByRole('button', { name: 'Best available' }).click();
+    await venue.getByRole('button', { name: 'Step into seat' }).click();
+    await expect(venue.getByRole('button', { name: 'Back to the map' })).toBeVisible();
+
+    await venue.getByRole('button', { name: /Back to showtimes/ }).click();
+    await expect(venue).toBeHidden();
+    await expect(page.getByRole('heading', { name: 'Khruangbin' })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('mobile web (390x844): the header does not cover the filters', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    await page.goto('/bucketseat/');
+    await page.mouse.wheel(0, 400);
+    const header = page.locator('header').first();
+    const box = await header.boundingBox();
+    // The header scrolls away with the page instead of sitting on top of the content
+    expect(box === null || box.y + box.height <= 1).toBeTruthy();
+    // The theme toggle text fits inside its button
+    const toggle = page.getByRole('button', { name: /Switch to (light|dark) theme/ });
+    const clipped = await toggle.evaluate((el) => el.scrollWidth > el.clientWidth);
+    expect(clipped).toBeFalsy();
+    await context.close();
   });
 
   test('mobile web (390x844): zero horizontal overflow, touch seat zoom, and clamped source pill popover', async ({ browser }) => {
@@ -60,8 +102,8 @@ test.describe('BucketSeat v2 — Web, Mobile & Meta VR', () => {
     expect(box!.x + box!.width).toBeLessThanOrEqual(391);
     await page.keyboard.press('Escape');
 
-    // Tap Pick seats in 3D and select an open seat on mobile
-    await page.getByRole('button', { name: 'Pick seats in 3D' }).first().tap();
+    // Tap Pick seats and select an open seat on mobile
+    await page.getByRole('button', { name: 'Pick seats', exact: true }).first().tap();
     const picker = page.getByTestId('seat-map-picker');
     await expect(picker).toBeVisible();
     await picker.locator('button[data-seat-id]:not([disabled])').first().tap();
@@ -86,7 +128,8 @@ test.describe('BucketSeat v2 — Web, Mobile & Meta VR', () => {
     });
 
     await page.goto('/bucketseat/');
-    await page.getByRole('button', { name: 'Pick seats in 3D' }).first().click();
+    await page.getByRole('button', { name: 'Pick seats', exact: true }).first().click();
+    await page.getByTestId('seat-map-picker').locator('button[data-seat-id]:not([disabled])').first().click();
 
     const enterVrBtn = page.getByTestId('enter-vr-button');
     await expect(enterVrBtn).toBeVisible();

@@ -72,10 +72,10 @@ function seatWorldPos(cell: SeatCell, cols: number): [number, number, number] {
 
 function seatColor(cell: SeatCell, isSelected: boolean): string {
   if (isSelected) return '#ffffff';
-  if (cell.state !== 'open') return '#2e2a38';
-  if (cell.kind === 'wheelchair') return '#009E73';
-  if (cell.kind === 'premium') return '#E69F00';
-  return '#56B4E9';
+  if (cell.state !== 'open') return '#2a2630';
+  if (cell.kind === 'wheelchair') return '#0a8f69';
+  if (cell.kind === 'premium') return '#d08a12';
+  return '#3d8fd1';
 }
 
 function FlatCameraRig({ grid, zoomedSeatId }: { grid: SeatMapGrid; zoomedSeatId: string | null }) {
@@ -96,6 +96,14 @@ function FlatCameraRig({ grid, zoomedSeatId }: { grid: SeatMapGrid; zoomedSeatId
     () => new THREE.Vector3(0, 1.6 + grid.rows * 0.12, FIRST_ROW_Z + grid.rows * ROW_SPACING * 0.35),
     [grid.rows],
   );
+
+  // Portrait phones see a narrow slice of the room, so widen the lens there.
+  const size = useThree((st) => st.size);
+  useEffect(() => {
+    const cam = camera as THREE.PerspectiveCamera;
+    cam.fov = size.width < size.height ? 72 : 54;
+    cam.updateProjectionMatrix();
+  }, [camera, size.width, size.height]);
 
   const goalPos = useRef(overviewPos.clone());
   const goalTarget = useRef(overviewTarget.clone());
@@ -328,6 +336,58 @@ function VRRig({
   );
 }
 
+/** A slow, warm "feature presentation" on the screen: desert dunes under a setting sun. Pure shader, no assets. */
+function FilmScreen({ width, height }: { width: number; height: number }) {
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: { uTime: { value: 0 } },
+        toneMapped: false,
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+        fragmentShader: `
+          varying vec2 vUv; uniform float uTime;
+          float dune(float x, float s, float a, float o){ return o + a*sin(x*s + uTime*0.05*s) + a*0.45*sin(x*s*2.3 - uTime*0.03); }
+          void main(){
+            vec2 uv = vUv;
+            vec3 sky = mix(vec3(0.98,0.55,0.25), vec3(0.18,0.12,0.32), smoothstep(0.35, 1.0, uv.y));
+            float sun = smoothstep(0.11, 0.095, distance(uv, vec2(0.62, 0.52 + 0.02*sin(uTime*0.1))));
+            sky += vec3(1.0,0.85,0.55) * sun + vec3(1.0,0.6,0.3) * 0.35 * smoothstep(0.45, 0.0, distance(uv, vec2(0.62,0.52)));
+            vec3 col = sky;
+            float d1 = dune(uv.x, 5.0, 0.04, 0.42); float d2 = dune(uv.x + 0.3, 8.0, 0.035, 0.30); float d3 = dune(uv.x + 0.7, 12.0, 0.03, 0.16);
+            col = mix(col, vec3(0.62,0.32,0.16), step(uv.y, d1));
+            col = mix(col, vec3(0.45,0.22,0.12), step(uv.y, d2));
+            col = mix(col, vec3(0.28,0.13,0.08), step(uv.y, d3));
+            float bars = step(0.06, uv.y) * step(uv.y, 0.94);
+            gl_FragColor = vec4(col * bars, 1.0);
+          }`,
+      }),
+    [],
+  );
+  useFrame((_, dt) => {
+    mat.uniforms.uTime.value += dt;
+  });
+  return (
+    <mesh position={[0, 0, 0.09]} material={mat}>
+      <planeGeometry args={[width, height]} />
+    </mesh>
+  );
+}
+
+/** Red velvet curtain: alternating folds so it catches the light. */
+function Curtain({ x, height, depth = 1.4 }: { x: number; height: number; depth?: number }) {
+  const folds = 7;
+  return (
+    <group position={[x, height / 2, 0]}>
+      {Array.from({ length: folds }, (_, i) => (
+        <mesh key={i} position={[0, 0, -depth / 2 + (i + 0.5) * (depth / folds)]} rotation={[0, i % 2 ? 0.5 : -0.5, 0]}>
+          <boxGeometry args={[0.12, height, depth / folds + 0.08]} />
+          <meshStandardMaterial color={i % 2 ? '#5c0f1c' : '#7a1626'} roughness={0.85} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
 function Auditorium({ grid, selectedSeatIds, onSelectSeat }: Pick<Props, 'grid' | 'selectedSeatIds' | 'onSelectSeat'>) {
   const selected = useMemo(() => new Set(selectedSeatIds), [selectedSeatIds]);
   const width = Math.max(11, grid.cols * COL_SPACING + 2.4);
@@ -335,64 +395,116 @@ function Auditorium({ grid, selectedSeatIds, onSelectSeat }: Pick<Props, 'grid' 
   const isStage = grid.venueTemplate !== 'cinema';
   const screenW = Math.min(width - 1.6, isStage ? 11 : 10.6);
   const screenH = isStage ? 4.2 : 4.8;
-
+  const backZ = depth - 1;
   const seats = useMemo(() => grid.cells.filter((c) => c.state !== 'aisle'), [grid.cells]);
+  const glow = isStage ? '#ffb866' : '#ff9d5c';
+  const screenTarget = useMemo(() => new THREE.Object3D(), []);
 
   return (
     <group>
-      <ambientLight intensity={0.48} />
-      <directionalLight position={[0, 12, 8]} intensity={0.7} />
-      <pointLight position={[0, 4.2, 1.2]} intensity={1.8} distance={24} color={isStage ? '#ffb866' : '#8ec5ff'} />
+      <fog attach="fog" args={['#07070b', 16, 46]} />
+      <ambientLight intensity={0.16} />
+      <hemisphereLight args={['#3a3350', '#0a0a10', 0.35]} />
+      {/* Light thrown back from the screen onto the seats */}
+      <primitive object={screenTarget} position={[0, 0.4, depth * 0.6]} />
+      <spotLight position={[0, 3.4, 0.6]} target={screenTarget} angle={1.0} penumbra={0.9} intensity={60} distance={depth + 8} color={glow} decay={1.6} />
+      <pointLight position={[0, 6.5, depth * 0.5]} intensity={6} distance={depth} color="#4c5a9a" />
 
-      <mesh position={[0, -0.05, depth / 2 - 1]} receiveShadow>
+      {/* Floor and stepped risers, with LED step lights on the aisle edges */}
+      <mesh position={[0, -0.05, depth / 2 - 1]}>
         <boxGeometry args={[width + 1, 0.1, depth + 2]} />
-        <meshStandardMaterial color="#14151a" roughness={0.9} />
+        <meshStandardMaterial color="#141218" roughness={0.95} />
       </mesh>
-      {Array.from({ length: grid.rows }, (_, r) => (
-        <mesh key={r} position={[0, (r * ROW_RISE) / 2, FIRST_ROW_Z + r * ROW_SPACING]}>
-          <boxGeometry args={[width - 0.6, Math.max(0.18, r * ROW_RISE + 0.18), ROW_SPACING - 0.04]} />
-          <meshStandardMaterial color="#1c1d24" roughness={0.85} />
-        </mesh>
-      ))}
+      {Array.from({ length: grid.rows }, (_, r) => {
+        const h = Math.max(0.18, r * ROW_RISE + 0.18);
+        const z = FIRST_ROW_Z + r * ROW_SPACING;
+        return (
+          <group key={r}>
+            <mesh position={[0, h / 2, z]}>
+              <boxGeometry args={[width - 0.6, h, ROW_SPACING - 0.04]} />
+              <meshStandardMaterial color="#1d1a24" roughness={0.9} />
+            </mesh>
+            {[-1, 1].map((side) => (
+              <mesh key={side} position={[side * (width / 2 - 0.5), h + 0.01, z - ROW_SPACING / 2 + 0.06]}>
+                <boxGeometry args={[0.5, 0.02, 0.05]} />
+                <meshBasicMaterial color="#ffb347" toneMapped={false} />
+              </mesh>
+            ))}
+          </group>
+        );
+      })}
 
-      <mesh position={[-width / 2, 4.4, depth / 2 - 1]}>
-        <boxGeometry args={[0.2, 9, depth + 2]} />
-        <meshStandardMaterial color="#101116" roughness={0.95} />
+      {/* Side walls with acoustic panels and warm sconces */}
+      {[-1, 1].map((side) => (
+        <group key={side} position={[side * (width / 2), 0, 0]}>
+          <mesh position={[0, 4.4, depth / 2 - 1]}>
+            <boxGeometry args={[0.2, 9, depth + 2]} />
+            <meshStandardMaterial color="#120f17" roughness={0.95} />
+          </mesh>
+          {Array.from({ length: Math.floor(depth / 2.6) }, (_, i) => (
+            <group key={i} position={[-side * 0.14, 0, 1.6 + i * 2.6]}>
+              <mesh position={[0, 4.2, 0]}>
+                <boxGeometry args={[0.08, 5.2, 2.2]} />
+                <meshStandardMaterial color={i % 2 ? '#241d2e' : '#2b2236'} roughness={1} />
+              </mesh>
+              <mesh position={[-side * 0.05, 2.4, 0]}>
+                <boxGeometry args={[0.08, 0.42, 0.22]} />
+                <meshBasicMaterial color="#ffcf8a" toneMapped={false} />
+              </mesh>
+            </group>
+          ))}
+        </group>
+      ))}
+      <pointLight position={[-width / 2 + 0.6, 2.6, depth * 0.35]} intensity={1.6} distance={6} color="#ffb070" />
+      <pointLight position={[width / 2 - 0.6, 2.6, depth * 0.35]} intensity={1.6} distance={6} color="#ffb070" />
+      {/* Back wall and ceiling */}
+      <mesh position={[0, 4.4, backZ + 1]}>
+        <boxGeometry args={[width + 1, 9, 0.2]} />
+        <meshStandardMaterial color="#0f0d14" />
       </mesh>
-      <mesh position={[width / 2, 4.4, depth / 2 - 1]}>
-        <boxGeometry args={[0.2, 9, depth + 2]} />
-        <meshStandardMaterial color="#101116" roughness={0.95} />
+      <mesh position={[0, 9, depth / 2 - 1]}>
+        <boxGeometry args={[width + 1, 0.2, depth + 2]} />
+        <meshStandardMaterial color="#0b0a0f" />
       </mesh>
 
       {isStage ? (
         <group position={[0, 0.7, -0.4]}>
           <mesh>
             <boxGeometry args={[screenW, 1.4, 3.2]} />
-            <meshStandardMaterial color="#252230" roughness={0.75} />
+            <meshStandardMaterial color="#2a2232" roughness={0.75} />
           </mesh>
-          <mesh position={[0, 3.1, -1.3]}>
-            <planeGeometry args={[screenW * 0.88, screenH]} />
-            <meshStandardMaterial color="#23324d" emissive="#2a558c" emissiveIntensity={0.65} />
-          </mesh>
+          <group position={[0, 3.1, -1.3]}>
+            <FilmScreen width={screenW * 0.88} height={screenH} />
+          </group>
+          <Curtain x={-screenW / 2 - 0.2} height={6.4} />
+          <Curtain x={screenW / 2 + 0.2} height={6.4} />
         </group>
       ) : (
         <group position={[0, 3.25, -0.5]}>
           <mesh>
             <boxGeometry args={[screenW + 0.5, screenH + 0.5, 0.14]} />
-            <meshStandardMaterial color="#090a0d" />
+            <meshStandardMaterial color="#050507" />
           </mesh>
-          <mesh position={[0, 0, 0.09]}>
-            <planeGeometry args={[screenW, screenH]} />
-            <meshStandardMaterial color="#dbeafe" emissive="#7bb3ff" emissiveIntensity={0.52} roughness={0.35} />
-          </mesh>
+          <FilmScreen width={screenW} height={screenH} />
+          <group position={[0, -3.25, 0.4]}>
+            <Curtain x={-screenW / 2 - 0.45} height={7.2} depth={1} />
+            <Curtain x={screenW / 2 + 0.45} height={7.2} depth={1} />
+          </group>
         </group>
       )}
+
+      {/* Projector port in the booth */}
+      <mesh position={[0, 6.8, backZ + 0.85]}>
+        <boxGeometry args={[0.5, 0.3, 0.1]} />
+        <meshBasicMaterial color="#fff2dc" toneMapped={false} />
+      </mesh>
 
       {seats.map((cell) => {
         const [x, y, z] = seatWorldPos(cell, grid.cols);
         const isSel = selected.has(cell.id);
         const color = seatColor(cell, isSel);
         const canClick = cell.state === 'open';
+        const emissive = isSel ? '#6cb2ff' : '#000000';
         return (
           <group
             key={cell.id}
@@ -402,24 +514,21 @@ function Auditorium({ grid, selectedSeatIds, onSelectSeat }: Pick<Props, 'grid' 
               if (canClick) onSelectSeat(cell.id);
             }}
           >
-            <mesh position={[0, 0.22, 0]}>
-              <boxGeometry args={[SEAT_W, 0.18, SEAT_D]} />
-              <meshStandardMaterial
-                color={color}
-                emissive={isSel ? '#6cb2ff' : '#000000'}
-                emissiveIntensity={isSel ? 0.5 : 0}
-                roughness={0.5}
-              />
+            {/* cushion, back and armrests */}
+            <mesh position={[0, 0.24, -0.02]}>
+              <boxGeometry args={[SEAT_W - 0.1, 0.16, SEAT_D - 0.06]} />
+              <meshStandardMaterial color={color} emissive={emissive} emissiveIntensity={isSel ? 0.5 : 0} roughness={0.7} />
             </mesh>
-            <mesh position={[0, 0.54, SEAT_D * 0.36]}>
-              <boxGeometry args={[SEAT_W, 0.54, 0.14]} />
-              <meshStandardMaterial
-                color={color}
-                emissive={isSel ? '#6cb2ff' : '#000000'}
-                emissiveIntensity={isSel ? 0.45 : 0}
-                roughness={0.55}
-              />
+            <mesh position={[0, 0.6, SEAT_D * 0.38]} rotation={[-0.12, 0, 0]}>
+              <boxGeometry args={[SEAT_W - 0.1, 0.66, 0.16]} />
+              <meshStandardMaterial color={color} emissive={emissive} emissiveIntensity={isSel ? 0.45 : 0} roughness={0.7} />
             </mesh>
+            {[-1, 1].map((side) => (
+              <mesh key={side} position={[side * (SEAT_W / 2 - 0.02), 0.36, 0.02]}>
+                <boxGeometry args={[0.06, 0.1, SEAT_D - 0.04]} />
+                <meshStandardMaterial color="#17151c" roughness={0.6} />
+              </mesh>
+            ))}
           </group>
         );
       })}
@@ -431,7 +540,7 @@ function SceneContent(props: Props) {
   const inXR = useXR((s) => s.mode != null);
   return (
     <>
-      <color attach="background" args={['#0b0c10']} />
+      <color attach="background" args={['#07070b']} />
       <Auditorium grid={props.grid} selectedSeatIds={props.selectedSeatIds} onSelectSeat={props.onSelectSeat} />
       {inXR ? (
         <VRRig
@@ -482,21 +591,16 @@ export default function Cinema3DViewer(props: Props) {
             label={props.zoomedSeatId ? `First-person view · Seat ${props.zoomedSeatId}` : '3D Auditorium overview'}
           />
           {props.zoomedSeatId && (
-            <Button size="small" variant="outlined" onClick={props.onExitZoom} sx={{ minHeight: 36 }}>
-              Back to overview (Esc)
+            <Button size="small" variant="outlined" onClick={props.onExitZoom} sx={{ minHeight: 44 }}>
+              ← Change seat
             </Button>
           )}
         </Box>
-        <Button
-          size="small"
-          variant="contained"
-          disabled={support !== 'vr'}
-          onClick={handleEnterVR}
-          data-testid="enter-vr-button"
-          sx={{ minHeight: 36 }}
-        >
-          Enter VR
-        </Button>
+        {support === 'vr' && (
+          <Button size="small" variant="contained" onClick={handleEnterVR} data-testid="enter-vr-button" sx={{ minHeight: 44 }}>
+            Enter VR
+          </Button>
+        )}
       </Box>
 
       <div
@@ -505,7 +609,7 @@ export default function Cinema3DViewer(props: Props) {
         data-zoomed-seat={props.zoomedSeatId ?? ''}
         style={{
           width: '100%',
-          height: 320,
+          height: 'min(60vh, 620px)',
           borderRadius: 12,
           overflow: 'hidden',
           background: '#0b0c10',

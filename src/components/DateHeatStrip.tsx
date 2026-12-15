@@ -36,12 +36,15 @@ export function DateHeatStrip({ days, selectedDateKey, onSelectDate }: Props) {
         <Typography variant="overline" sx={{ color: 'text.secondary' }}>
           Availability by day
         </Typography>
-        <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-          based on
-        </Typography>
-        {[...allSources.values()].map((src) => (
-          <SourcePill key={src.providerId} source={src} showFreshness={false} />
-        ))}
+        {/* The source list is long; on phones each result still carries its own source. */}
+        <Box sx={{ display: { xs: 'none', sm: 'contents' } }}>
+          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+            based on
+          </Typography>
+          {[...allSources.values()].map((src) => (
+            <SourcePill key={src.providerId} source={src} showFreshness={false} />
+          ))}
+        </Box>
       </Box>
 
       <Box sx={{ display: 'flex', gap: 1, overflowX: 'auto', pb: 0.5 }}>

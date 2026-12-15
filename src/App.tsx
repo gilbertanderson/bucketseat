@@ -3,6 +3,7 @@ import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
+import Collapse from '@mui/material/Collapse';
 import Container from '@mui/material/Container';
 import CssBaseline from '@mui/material/CssBaseline';
 import FormControl from '@mui/material/FormControl';
@@ -18,13 +19,38 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import { ThemeProvider } from '@mui/material/styles';
-import { useEffect, useMemo } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import type { AggregatedOccurrence, Category } from '../shared/schema';
 import { filterAndSortOccurrences, useAggregatorStore, type SortBy, type ViewMode } from './aggregatorStore';
 import { DateHeatStrip } from './components/DateHeatStrip';
 import { OccurrenceCard } from './components/OccurrenceCard';
 import { SourceBar } from './components/SourceBar';
 import { getMuiTheme } from './design/muiTheme';
+import { useStore, type ExternalShow } from './store';
+import type { VenueId } from './data/venue';
+
+const ImmersiveVenue = lazy(() => import('./immersive/ImmersiveVenue'));
+
+/** Builds the 3D venue's context from a real showtime. Tier prices are rough estimates from its lowest price. */
+function toExternalShow(occ: AggregatedOccurrence): { show: ExternalShow; venueId: VenueId } {
+  const offer = occ.offers.find((o) => o.providerId === occ.bestPriceOfferId) ?? occ.offers[0];
+  const low = occ.bestMinPrice ?? offer?.minPrice ?? 60;
+  const when = new Date(occ.startsAtLocal).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const t = occ.venue.venueTemplate;
+  return {
+    // Concerts and shows open in the concert hall (it has the stage and the live feed); arena and stadium are for games.
+    venueId: occ.category === 'concert' || occ.category === 'live_theater' ? 'hall' : t === 'arena' || t === 'stadium' ? t : 'hall',
+    show: {
+      title: occ.title,
+      kind: occ.subtitle ?? '',
+      when,
+      venueName: occ.venue.name,
+      bookingUrl: offer?.bookingUrl ?? '#',
+      bookingLabel: offer?.providerName ?? 'the box office',
+      prices: { value: Math.round(low), standard: Math.round(low * 1.6), premium: Math.round(low * 2.4), floor: Math.round(low * 3.2) },
+    },
+  };
+}
 
 function BucketSeatShell() {
   const themeMode = useAggregatorStore((s) => s.themeMode);
@@ -49,6 +75,21 @@ function BucketSeatShell() {
   const pickBestSeats = useAggregatorStore((s) => s.pickBestSeats);
   const exitSeatZoom = useAggregatorStore((s) => s.exitSeatZoom);
   const toggleWatchlist = useAggregatorStore((s) => s.toggleWatchlist);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [venueOpen, setVenueOpen] = useState(false);
+
+  const openVenue3D = useCallback(
+    (occ: AggregatedOccurrence) => {
+      const { show, venueId } = toExternalShow(occ);
+      useStore.getState().openExternal(show, venueId, query.partySize);
+      setVenueOpen(true);
+    },
+    [query.partySize],
+  );
+  const closeVenue3D = useCallback(() => {
+    useStore.getState().closeExternal();
+    setVenueOpen(false);
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', themeMode);
@@ -83,73 +124,55 @@ function BucketSeatShell() {
 
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default', color: 'text.primary', pb: 6 }}>
-      <AppBar position="sticky" color="default" elevation={0} sx={{ borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
+      {/* Not sticky: on a phone a pinned header hid the filters as they scrolled under it. */}
+      <AppBar position="static" color="default" elevation={0} sx={{ borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
         <Container maxWidth="lg">
-          <Toolbar disableGutters sx={{ gap: 2, flexWrap: 'wrap', py: 0.5 }}>
-            <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
+          <Toolbar disableGutters sx={{ gap: 2, minHeight: { xs: 56 } }}>
+            <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0 }}>
               <Typography variant="h6" component="h1" sx={{ fontFamily: 'var(--font-display)', fontWeight: 700, letterSpacing: '-0.02em' }}>
                 Bucket<Box component="span" sx={{ color: 'primary.main' }}>Seat</Box>
               </Typography>
               <Typography variant="caption" color="text.secondary" sx={{ display: { xs: 'none', sm: 'inline' } }}>
-                Live seat availability for theaters &amp; concerts
+                Find open seats, then see the view in 3D
               </Typography>
             </Box>
-
-            <Tabs
-              value={query.category}
-              onChange={(_, v: 'all' | Category) => updateQuery({ category: v })}
-              aria-label="Event categories"
-              variant="scrollable"
-              scrollButtons="auto"
-              allowScrollButtonsMobile
-              sx={{ ml: { md: 2 }, maxWidth: '100%' }}
+            <Button
+              size="small"
+              variant="text"
+              onClick={() => setThemeMode(themeMode === 'dark' ? 'light' : 'dark')}
+              aria-label={`Switch to ${themeMode === 'dark' ? 'light' : 'dark'} theme`}
+              sx={{ ml: 'auto', minHeight: 44, whiteSpace: 'nowrap', flexShrink: 0 }}
             >
-              <Tab value="all" label="All" />
-              <Tab value="movie" label="Movies" />
-              <Tab value="concert" label="Concerts" />
-              <Tab value="live_theater" label="Live Theater" />
-            </Tabs>
-
-            <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Button
-                size="small"
-                variant="outlined"
-                onClick={() => setThemeMode(themeMode === 'dark' ? 'light' : 'dark')}
-                aria-label={`Switch to ${themeMode === 'dark' ? 'light' : 'dark'} theme`}
-              >
-                {themeMode === 'dark' ? 'Light mode' : 'Dark mode'}
-              </Button>
-            </Box>
+              {themeMode === 'dark' ? '☀ Light' : '☾ Dark'}
+            </Button>
           </Toolbar>
         </Container>
       </AppBar>
 
-      <Container maxWidth="lg" sx={{ pt: 2.5 }}>
-        <SourceBar providers={response.providers} mode={response.mode} />
+      <Container maxWidth="lg" sx={{ pt: 2 }}>
+        <Tabs
+          value={query.category}
+          onChange={(_, v: 'all' | Category) => updateQuery({ category: v })}
+          aria-label="Event categories"
+          variant="fullWidth"
+          sx={{ mb: 2, borderBottom: '1px solid', borderColor: 'divider', maxWidth: { sm: 520 } }}
+        >
+          <Tab value="all" label="All" sx={{ minWidth: 0, px: 1 }} />
+          <Tab value="movie" label="Movies" sx={{ minWidth: 0, px: 1 }} />
+          <Tab value="concert" label="Concerts" sx={{ minWidth: 0, px: 1 }} />
+          <Tab value="live_theater" label="Theater" sx={{ minWidth: 0, px: 1 }} />
+        </Tabs>
 
-        {/* Google Flights-style search bar */}
-        <Paper variant="outlined" sx={{ p: 2, mb: 2, borderRadius: 3 }}>
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)', md: '140px 130px 130px 1fr' }, gap: 1.5 }}>
+        {/* One search row; everything else waits behind Filters */}
+        <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, mb: 2, borderRadius: 3 }}>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 112px', sm: '1fr 130px auto' }, gap: 1.5, alignItems: 'center' }}>
             <TextField
-              label="ZIP / Area"
+              label="Movie, artist or venue"
               size="small"
-              value={query.postalCode}
-              onChange={(e) => updateQuery({ postalCode: e.target.value })}
-              slotProps={{ htmlInput: { 'aria-label': 'Postal code' } }}
+              placeholder="Dune, Khruangbin, Alamo…"
+              value={query.query}
+              onChange={(e) => updateQuery({ query: e.target.value })}
             />
-            <FormControl size="small">
-              <InputLabel id="radius-label">Radius</InputLabel>
-              <Select
-                labelId="radius-label"
-                label="Radius"
-                value={query.radiusMiles}
-                onChange={(e) => updateQuery({ radiusMiles: Number(e.target.value) })}
-              >
-                {[5, 10, 15, 25, 50].map((mi) => (
-                  <MenuItem key={mi} value={mi}>{mi} miles</MenuItem>
-                ))}
-              </Select>
-            </FormControl>
             <FormControl size="small">
               <InputLabel id="party-label">Seats</InputLabel>
               <Select
@@ -163,51 +186,82 @@ function BucketSeatShell() {
                 ))}
               </Select>
             </FormControl>
-            <TextField
-              label="Search movie, artist, or venue"
-              size="small"
-              placeholder="Dune, Khruangbin, Alamo, Cinemark, AMC..."
-              value={query.query}
-              onChange={(e) => updateQuery({ query: e.target.value })}
-            />
+            <Button
+              variant="outlined"
+              onClick={() => setFiltersOpen(!filtersOpen)}
+              aria-expanded={filtersOpen}
+              aria-controls="more-filters"
+              sx={{ minHeight: 40, gridColumn: { xs: '1 / -1', sm: 'auto' } }}
+            >
+              {filtersOpen ? 'Hide filters' : 'Filters'}
+            </Button>
           </Box>
 
-          {/* Filter pills + view/sort controls */}
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', mt: 1.75 }}>
-            <Chip
-              clickable
-              color={query.onlyAvailable ? 'primary' : 'default'}
-              variant={query.onlyAvailable ? 'filled' : 'outlined'}
-              label={query.onlyAvailable ? '✓ Only available' : 'Include sold out'}
-              onClick={() => updateQuery({ onlyAvailable: !query.onlyAvailable })}
-              sx={{ minHeight: 36 }}
-            />
-            <Chip
-              clickable
-              color={query.requireTogether ? 'primary' : 'default'}
-              variant={query.requireTogether ? 'filled' : 'outlined'}
-              label={query.requireTogether ? `✓ ${query.partySize}+ together` : 'Any seats'}
-              onClick={() => updateQuery({ requireTogether: !query.requireTogether })}
-              sx={{ minHeight: 36 }}
-            />
-            <Chip
-              clickable
-              color={query.skipFrontRow ? 'primary' : 'default'}
-              variant={query.skipFrontRow ? 'filled' : 'outlined'}
-              label={query.skipFrontRow ? '✓ Skip front row' : 'Skip front row'}
-              onClick={() => updateQuery({ skipFrontRow: !query.skipFrontRow })}
-              sx={{ minHeight: 36 }}
-            />
-            <Chip
-              clickable
-              color={query.includeUnverified ? 'primary' : 'default'}
-              variant={query.includeUnverified ? 'filled' : 'outlined'}
-              label={query.includeUnverified ? '✓ Include schedule-only' : 'Verified seat counts only'}
-              onClick={() => updateQuery({ includeUnverified: !query.includeUnverified })}
-              sx={{ minHeight: 36 }}
-            />
-
-            <Box sx={{ ml: 'auto', display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
+          <Collapse in={filtersOpen} id="more-filters">
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: '140px 130px 1fr' }, gap: 1.5, mt: 2 }}>
+              <TextField
+                label="ZIP / Area"
+                size="small"
+                value={query.postalCode}
+                onChange={(e) => updateQuery({ postalCode: e.target.value })}
+                slotProps={{ htmlInput: { 'aria-label': 'Postal code' } }}
+              />
+              <FormControl size="small">
+                <InputLabel id="radius-label">Radius</InputLabel>
+                <Select
+                  labelId="radius-label"
+                  label="Radius"
+                  value={query.radiusMiles}
+                  onChange={(e) => updateQuery({ radiusMiles: Number(e.target.value) })}
+                >
+                  {[5, 10, 15, 25, 50].map((mi) => (
+                    <MenuItem key={mi} value={mi}>{mi} miles</MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+              <FormControl size="small" sx={{ gridColumn: { xs: '1 / -1', sm: 'auto' }, maxWidth: { sm: 200 } }}>
+                <InputLabel id="sort-label">Sort by</InputLabel>
+                <Select labelId="sort-label" label="Sort by" value={sortBy} onChange={(e) => setSortBy(e.target.value as SortBy)}>
+                  <MenuItem value="best_seats">Best seats</MenuItem>
+                  <MenuItem value="soonest">Soonest</MenuItem>
+                  <MenuItem value="lowest_price">Lowest price</MenuItem>
+                  <MenuItem value="closest">Closest venue</MenuItem>
+                </Select>
+              </FormControl>
+            </Box>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', mt: 1.5 }}>
+              <Chip
+                clickable
+                color={query.onlyAvailable ? 'primary' : 'default'}
+                variant={query.onlyAvailable ? 'filled' : 'outlined'}
+                label={query.onlyAvailable ? '✓ Only available' : 'Include sold out'}
+                onClick={() => updateQuery({ onlyAvailable: !query.onlyAvailable })}
+                sx={{ minHeight: 36 }}
+              />
+              <Chip
+                clickable
+                color={query.requireTogether ? 'primary' : 'default'}
+                variant={query.requireTogether ? 'filled' : 'outlined'}
+                label={query.requireTogether ? `✓ ${query.partySize}+ together` : 'Any seats'}
+                onClick={() => updateQuery({ requireTogether: !query.requireTogether })}
+                sx={{ minHeight: 36 }}
+              />
+              <Chip
+                clickable
+                color={query.skipFrontRow ? 'primary' : 'default'}
+                variant={query.skipFrontRow ? 'filled' : 'outlined'}
+                label={query.skipFrontRow ? '✓ Skip front row' : 'Skip front row'}
+                onClick={() => updateQuery({ skipFrontRow: !query.skipFrontRow })}
+                sx={{ minHeight: 36 }}
+              />
+              <Chip
+                clickable
+                color={query.includeUnverified ? 'primary' : 'default'}
+                variant={query.includeUnverified ? 'filled' : 'outlined'}
+                label={query.includeUnverified ? '✓ Include schedule-only' : 'Verified seat counts only'}
+                onClick={() => updateQuery({ includeUnverified: !query.includeUnverified })}
+                sx={{ minHeight: 36 }}
+              />
               <ToggleButtonGroup
                 size="small"
                 exclusive
@@ -218,23 +272,8 @@ function BucketSeatShell() {
                 <ToggleButton value="by_show">By show</ToggleButton>
                 <ToggleButton value="by_venue">By venue</ToggleButton>
               </ToggleButtonGroup>
-
-              <FormControl size="small" sx={{ minWidth: 150 }}>
-                <InputLabel id="sort-label">Sort by</InputLabel>
-                <Select
-                  labelId="sort-label"
-                  label="Sort by"
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as SortBy)}
-                >
-                  <MenuItem value="best_seats">Best seats</MenuItem>
-                  <MenuItem value="soonest">Soonest</MenuItem>
-                  <MenuItem value="lowest_price">Lowest price</MenuItem>
-                  <MenuItem value="closest">Closest venue</MenuItem>
-                </Select>
-              </FormControl>
             </Box>
-          </Box>
+          </Collapse>
         </Paper>
 
         {/* Flexible date availability strip */}
@@ -301,11 +340,23 @@ function BucketSeatShell() {
                 onPickBest={pickBestSeats}
                 onExitZoom={exitSeatZoom}
                 onToggleWatchlist={toggleWatchlist}
+                onOpenVenue3D={openVenue3D}
               />
             );
           })
         )}
+
+        {/* Where the data comes from, out of the way at the bottom */}
+        <Box sx={{ mt: 4 }}>
+          <SourceBar providers={response.providers} mode={response.mode} />
+        </Box>
       </Container>
+
+      {venueOpen && (
+        <Suspense fallback={null}>
+          <ImmersiveVenue onClose={closeVenue3D} />
+        </Suspense>
+      )}
     </Box>
   );
 }

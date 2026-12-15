@@ -5,7 +5,10 @@ import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Chip from '@mui/material/Chip';
 import Collapse from '@mui/material/Collapse';
+import Dialog from '@mui/material/Dialog';
 import Divider from '@mui/material/Divider';
+import useMediaQuery from '@mui/material/useMediaQuery';
+import { useTheme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { PRICE_BASIS_LABEL, type AggregatedOccurrence, type ProviderOffer } from '../data/sources';
@@ -31,6 +34,8 @@ interface Props {
   onPickBest: () => void;
   onExitZoom: () => void;
   onToggleWatchlist: (occId: string) => void;
+  /** Opens the full-screen 3D venue for a concert or show. */
+  onOpenVenue3D: (occ: AggregatedOccurrence) => void;
 }
 
 function formatTime(isoLocal: string): string {
@@ -79,7 +84,10 @@ export function OccurrenceCard({
   onPickBest,
   onExitZoom,
   onToggleWatchlist,
+  onOpenVenue3D,
 }: Props) {
+  const theme = useTheme();
+  const phone = useMediaQuery(theme.breakpoints.down('sm'));
   const [compareOpenId, setCompareOpenId] = useState<string | null>(null);
   const first = occurrences[0];
   const isMovie = first.category === 'movie';
@@ -177,11 +185,11 @@ export function OccurrenceCard({
                           {hasSeatMap ? (
                             <Button
                               size="small"
-                              variant={isExpanded ? 'contained' : 'outlined'}
+                              variant="contained"
                               onClick={() => (isExpanded ? onCloseOccurrence() : onOpenOccurrence(occ.id, offer.providerId))}
                               sx={{ minHeight: 44 }}
                             >
-                              {isExpanded ? 'Hide seats' : 'Pick seats in 3D'}
+                              Pick seats
                             </Button>
                           ) : (
                             <SourceButton source={offer.source} action="Check" />
@@ -193,10 +201,7 @@ export function OccurrenceCard({
                 ) : (
                   <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
                     {venueOccs.map((occ) => {
-                      const isExpanded = occ.id === activeOccurrenceId;
                       const watching = watchlistIds.includes(occ.id);
-                      const primaryOffer = occ.offers[0];
-                      const hasSeatMap = occ.offers.some((o) => Boolean(o.seatMap));
                       const compareOpen = compareOpenId === occ.id;
 
                       return (
@@ -217,15 +222,9 @@ export function OccurrenceCard({
                             </Box>
 
                             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
-                              {hasSeatMap && (
-                                <Button
-                                  size="small"
-                                  variant={isExpanded ? 'contained' : 'outlined'}
-                                  onClick={() => (isExpanded ? onCloseOccurrence() : onOpenOccurrence(occ.id))}
-                                >
-                                  {isExpanded ? 'Hide 3D seats' : 'Pick seats in 3D'}
-                                </Button>
-                              )}
+                              <Button size="small" variant="contained" onClick={() => onOpenVenue3D(occ)} sx={{ minHeight: 44 }}>
+                                Pick seats
+                              </Button>
                               {occ.offers.length > 1 && (
                                 <Button
                                   size="small"
@@ -241,10 +240,10 @@ export function OccurrenceCard({
                                 variant="text"
                                 onClick={() => onToggleWatchlist(occ.id)}
                                 aria-pressed={watching}
+                                sx={{ minHeight: 44 }}
                               >
                                 {watching ? 'Watching ★' : 'Watch'}
                               </Button>
-                              <SourceButton source={primaryOffer.source} action="View tickets on" />
                             </Box>
                           </Box>
 
@@ -282,7 +281,16 @@ export function OccurrenceCard({
           })}
         </Box>
 
-        {/* Expanded interactive 2D + 3D seat picker */}
+        {/* Movie seat picker: a seat map first, then the 3D view from the picked seat */}
+        <Dialog
+          open={Boolean(activeOcc && activeOffer && isMovie)}
+          // Escape first steps back from the 3D view to the seat map, then closes.
+          onClose={(_, reason) => (reason === 'escapeKeyDown' && zoomedSeatId ? onExitZoom() : onCloseOccurrence())}
+          fullScreen={phone}
+          fullWidth
+          maxWidth="lg"
+          aria-label="Pick seats"
+        >
         {activeOcc && activeOffer && (
           <SeatMapPicker
             occurrence={activeOcc}
@@ -296,6 +304,7 @@ export function OccurrenceCard({
             onClose={onCloseOccurrence}
           />
         )}
+        </Dialog>
       </CardContent>
     </Card>
   );
