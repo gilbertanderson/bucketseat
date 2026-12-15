@@ -1,0 +1,43 @@
+{
+  "$description": "BucketSeat's own tokens, layered on the shared design system in design/tokens.json. Values are aliases into the shared tokens ({path.to.token}), resolved per color scheme by scripts/design2code/sync.mjs. Add a raw value only when the shared system has nothing that fits.",
+  "availability": {
+    "plenty": {
+      "$description": "Plenty of seats, or plenty of listings, for the party size. Shape: filled circle.",
+      "bg": { "$type": "color", "$value": "{color.<scheme>.ok-bg}" },
+      "line": { "$type": "color", "$value": "{color.<scheme>.ok-line}" },
+      "ink": { "$type": "color", "$value": "{color.<scheme>.ok-ink}" }
+    },
+    "limited": {
+      "$description": "Filling fast but still has seats together for the party size. Shape: half circle.",
+      "bg": { "$type": "color", "$value": "{color.<scheme>.warn-bg}" },
+      "line": { "$type": "color", "$value": "{color.<scheme>.warn-line}" },
+      "ink": { "$type": "color", "$value": "{color.<scheme>.warn-ink}" }
+    },
+    "almost-gone": {
+      "$description": "Almost gone, or only front-row seats and singles left. Shape: triangle.",
+      "bg": { "$type": "color", "$value": "{color.<scheme>.bad-bg}" },
+      "line": { "$type": "color", "$value": "{color.<scheme>.bad-line}" },
+      "ink": { "$type": "color", "$value": "{color.<scheme>.bad-ink}" }
+    },
+    "sold-out": {
+      "$description": "Sold out. Shown struck through, hidden while Only available is on. Shape: cross.",
+      "bg": { "$type": "color", "$value": "{color.<scheme>.bg-alt}" },
+      "line": { "$type": "color", "$value": "{color.<scheme>.line}" },
+      "ink": { "$type": "color", "$value": "{color.<scheme>.muted}" }
+    },
+    "unverified": {
+      "$description": "On sale, but this source does not publish seat counts. Shape: ring.",
+      "bg": { "$type": "color", "$value": "{color.<scheme>.info-bg}" },
+      "line": { "$type": "color", "$value": "{color.<scheme>.info-line}" },
+      "ink": { "$type": "color", "$value": "{color.<scheme>.info-ink}" }
+    }
+  },
+  "source": {
+    "$description": "Source pills: the chip naming where a number came from. Neutral on purpose, so they never compete with availability colors.",
+    "bg": { "$type": "color", "$value": "{color.<scheme>.surface}" },
+    "line": { "$type": "color", "$value": "{color.<scheme>.line}" },
+    "ink": { "$type": "color", "$value": "{color.<scheme>.soft}" },
+    "fresh": { "$type": "color", "$value": "{color.<scheme>.muted}" },
+    "estimate": { "$type": "color", "$value": "{color.<scheme>.accent}" }
+  }
+}

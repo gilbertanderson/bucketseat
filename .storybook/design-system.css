@@ -1,0 +1,34 @@
+/* Shared design system primitives for Storybook, drawn from src/design/theme.css (design2code output). */
+.sb-stage {
+  min-height: 100vh;
+  background: var(--color-background-default);
+  color: var(--color-text-primary);
+  font-family: var(--font-family);
+}
+
+.ds-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--size-touch);
+  padding: 0 22px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-text-primary);
+  color: var(--color-background-default);
+  font: 600 0.95rem var(--font-family);
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--motion-ease);
+}
+
+@media (hover: hover) {
+  .ds-primary:hover {
+    background: var(--color-primary-hover);
+    color: var(--color-primary-hover-contrast);
+  }
+}
+
+.ds-primary:focus-visible {
+  outline: var(--focus-width) solid var(--color-primary-main);
+  outline-offset: var(--focus-offset);
+}
