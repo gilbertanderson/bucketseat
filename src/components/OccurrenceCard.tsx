@@ -21,6 +21,7 @@ interface Props {
   activeOfferId: string | null;
   selectedSeatIds: string[];
   zoomedSeatId: string | null;
+  compareSeatIds?: string[];
   watchlistIds: string[];
   onOpenOccurrence: (occId: string, offerId?: string) => void;
   onCloseOccurrence: () => void;
@@ -70,6 +71,7 @@ export function OccurrenceCard({
   activeOfferId,
   selectedSeatIds,
   zoomedSeatId,
+  compareSeatIds = [],
   watchlistIds,
   onOpenOccurrence,
   onCloseOccurrence,
@@ -105,7 +107,7 @@ export function OccurrenceCard({
   ].filter(Boolean);
 
   return (
-    <Card variant="outlined" sx={{ mb: 1.75, borderRadius: 3 }}>
+    <Card variant="outlined" sx={{ mb: 1.75, borderRadius: 3, overflow: 'visible' }}>
       <CardContent sx={{ p: { xs: 2, sm: 2.5 }, '&:last-child': { pb: { xs: 2, sm: 2.5 } } }}>
         {/* Clean header: title + quiet metadata on left, lowest price on right (no pill spam!) */}
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
@@ -240,7 +242,7 @@ export function OccurrenceCard({
 
                           {occ.hasConflict && (
                             <Alert severity="info" sx={{ py: 0.25 }}>
-                              Sources disagree on status — both providers are shown above.
+                              Sources disagree on status; both providers are shown above.
                             </Alert>
                           )}
                         </Box>
@@ -253,7 +255,7 @@ export function OccurrenceCard({
           })}
         </Box>
 
-        {/* Expanded simple 2D seat picker -> select-to-zoom 3D / VR view */}
+        {/* Expanded simple 2D seat picker (selecting any open seat launches the 70/30 Split 3D Studio) */}
         {activeOcc && activeOffer && (
           <SeatMapPicker
             occurrence={activeOcc}
@@ -261,10 +263,13 @@ export function OccurrenceCard({
             partySize={partySize}
             selectedSeatIds={selectedSeatIds}
             zoomedSeatId={zoomedSeatId}
+            compareSeatIds={compareSeatIds}
+            watching={watchlistIds.includes(activeOcc.id)}
             onSelectSeat={onSelectSeat}
             onPickBest={onPickBest}
             onExitZoom={onExitZoom}
             onClose={onCloseOccurrence}
+            onToggleWatchlist={() => onToggleWatchlist(activeOcc.id)}
           />
         )}
       </CardContent>

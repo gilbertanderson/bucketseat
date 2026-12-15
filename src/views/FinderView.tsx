@@ -23,6 +23,9 @@ import { filterAndSortOccurrences, useAggregatorStore, type SortBy, type ViewMod
 import { DateHeatStrip } from '../components/DateHeatStrip';
 import { OccurrenceCard } from '../components/OccurrenceCard';
 import { SourceBar } from '../components/SourceBar';
+import { SplitSeatStudio } from '../components/SplitSeatStudio';
+import { VenueMapView } from '../components/VenueMapView';
+import { WatchlistDrawer } from '../components/WatchlistDrawer';
 import { getMuiTheme } from '../design/muiTheme';
 
 const CATEGORIES: Array<{ value: 'all' | Category; label: string }> = [
@@ -33,22 +36,27 @@ const CATEGORIES: Array<{ value: 'all' | Category; label: string }> = [
 ];
 
 interface Props {
-  onOpenHall: () => void;
+  onOpenHall?: () => void;
 }
 
-function FinderContent({ onOpenHall }: Props) {
+function FinderContent({ onOpenHall: _onOpenHall }: Props) {
   const themeMode = useAggregatorStore((s) => s.themeMode);
+  const surfaceStyle = useAggregatorStore((s) => s.surfaceStyle);
   const query = useAggregatorStore((s) => s.query);
   const viewMode = useAggregatorStore((s) => s.viewMode);
   const sortBy = useAggregatorStore((s) => s.sortBy);
+  const loading = useAggregatorStore((s) => s.loading);
   const response = useAggregatorStore((s) => s.response);
   const activeOccurrenceId = useAggregatorStore((s) => s.activeOccurrenceId);
   const activeOfferId = useAggregatorStore((s) => s.activeOfferId);
   const selectedSeatIds = useAggregatorStore((s) => s.selectedSeatIds);
   const zoomedSeatId = useAggregatorStore((s) => s.zoomedSeatId);
+  const compareSeatIds = useAggregatorStore((s) => s.compareSeatIds);
+  const hudHidden = useAggregatorStore((s) => s.hudHidden);
   const watchlistIds = useAggregatorStore((s) => s.watchlistIds);
 
   const setThemeMode = useAggregatorStore((s) => s.setThemeMode);
+  const setSurfaceStyle = useAggregatorStore((s) => s.setSurfaceStyle);
   const updateQuery = useAggregatorStore((s) => s.updateQuery);
   const setViewMode = useAggregatorStore((s) => s.setViewMode);
   const setSortBy = useAggregatorStore((s) => s.setSortBy);
@@ -58,13 +66,21 @@ function FinderContent({ onOpenHall }: Props) {
   const selectSeat = useAggregatorStore((s) => s.selectSeat);
   const pickBestSeats = useAggregatorStore((s) => s.pickBestSeats);
   const exitSeatZoom = useAggregatorStore((s) => s.exitSeatZoom);
+  const toggleCompareSeat = useAggregatorStore((s) => s.toggleCompareSeat);
+  const setHudHidden = useAggregatorStore((s) => s.setHudHidden);
   const toggleWatchlist = useAggregatorStore((s) => s.toggleWatchlist);
 
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [watchlistOpen, setWatchlistOpen] = useState(false);
+  const [lastListMode, setLastListMode] = useState<'by_show' | 'by_venue'>('by_show');
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', themeMode);
   }, [themeMode]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-surface', surfaceStyle);
+  }, [surfaceStyle]);
 
   useEffect(() => {
     void search();
@@ -77,14 +93,29 @@ function FinderContent({ onOpenHall }: Props) {
 
   const groups = useMemo(() => {
     const map = new Map<string, AggregatedOccurrence[]>();
+    const groupMode = viewMode === 'map' ? lastListMode : viewMode;
     for (const occ of filtered) {
-      const key = viewMode === 'by_show' ? `${occ.category}::${occ.title}` : `venue::${occ.venue.id}`;
+      const key = groupMode === 'by_show' ? `${occ.category}::${occ.title}` : `venue::${occ.venue.id}`;
       const list = map.get(key) ?? [];
       list.push(occ);
       map.set(key, list);
     }
     return [...map.values()];
-  }, [filtered, viewMode]);
+  }, [filtered, viewMode, lastListMode]);
+
+  const watchedOccurrences = useMemo(
+    () => response.occurrences.filter((o) => watchlistIds.includes(o.id)),
+    [response.occurrences, watchlistIds],
+  );
+
+  const activeStudioTarget = useMemo(() => {
+    if (!activeOccurrenceId || !zoomedSeatId) return null;
+    const occ = response.occurrences.find((o) => o.id === activeOccurrenceId);
+    if (!occ) return null;
+    const offer = occ.offers.find((o) => o.providerId === activeOfferId) ?? occ.offers[0];
+    if (!offer?.seatMap) return null;
+    return { occ, offer, zoomedSeatId };
+  }, [activeOccurrenceId, activeOfferId, zoomedSeatId, response.occurrences]);
 
   const suggestedDay = useMemo(() => {
     if (filtered.length > 0 || !query.dateKey) return null;
@@ -97,23 +128,52 @@ function FinderContent({ onOpenHall }: Props) {
     (query.skipFrontRow ? 1 : 0) +
     (!query.includeUnverified ? 1 : 0);
 
+  const isMapView = viewMode === 'map';
+
+  const handleSelectListMode = (mode: 'by_show' | 'by_venue') => {
+    setLastListMode(mode);
+    setViewMode(mode);
+  };
+
   return (
-    <Box data-testid="finder-view" sx={{ minHeight: '100vh', bgcolor: 'background.default', color: 'text.primary', pb: 6 }}>
-      {/* Single-row 56px top bar — never wraps onto 2-3 lines on mobile */}
-      <AppBar position="sticky" color="default" elevation={0} sx={{ borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
+    <Box
+      data-testid="finder-view"
+      data-surface={surfaceStyle}
+      sx={{ minHeight: '100vh', bgcolor: 'background.default', color: 'text.primary', pb: 6 }}
+    >
+      {/* Single-row 56px sticky bar — zero wrapping even on 390px mobile */}
+      <AppBar
+        position="sticky"
+        color="default"
+        elevation={0}
+        className="bs-topbar"
+        sx={{ borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}
+      >
         <Container maxWidth="md">
-          <Toolbar disableGutters sx={{ minHeight: 56, gap: 1, justifyContent: 'space-between' }}>
-            <Typography variant="h6" component="h1" sx={{ fontFamily: 'var(--font-display)', fontWeight: 700, letterSpacing: '-0.02em', fontSize: { xs: 18, sm: 20 } }}>
+          <Toolbar disableGutters sx={{ minHeight: 56, gap: 0.75, justifyContent: 'space-between' }}>
+            <Typography
+              variant="h6"
+              component="h1"
+              sx={{
+                fontFamily: 'var(--font-display)',
+                fontWeight: 700,
+                letterSpacing: '-0.02em',
+                fontSize: { xs: 17, sm: 20 },
+                flexShrink: 0,
+              }}
+            >
               Bucket<Box component="span" sx={{ color: 'primary.main' }}>Seat</Box>
             </Typography>
 
+            {/* Primary List | Map segmented pill */}
             <Box
               component="nav"
-              aria-label="BucketSeat views"
+              aria-label="Result view"
+              className="bs-segmented"
               sx={{
                 display: 'inline-flex',
                 p: 0.35,
-                gap: 0.35,
+                gap: 0.3,
                 borderRadius: 99,
                 border: '1px solid',
                 borderColor: 'divider',
@@ -122,38 +182,96 @@ function FinderContent({ onOpenHall }: Props) {
             >
               <Button
                 size="small"
-                variant="text"
-                onClick={onOpenHall}
-                data-testid="switch-to-hall"
-                sx={{ minHeight: 34, px: { xs: 1.25, sm: 1.75 }, borderRadius: 99, fontSize: 13, color: 'text.secondary' }}
+                variant={!isMapView ? 'contained' : 'text'}
+                aria-pressed={!isMapView}
+                data-testid="view-list"
+                onClick={() => setViewMode(lastListMode)}
+                sx={{
+                  minHeight: 34,
+                  minWidth: 0,
+                  px: { xs: 1.25, sm: 1.75 },
+                  borderRadius: 99,
+                  fontSize: 13,
+                  color: !isMapView ? undefined : 'text.secondary',
+                }}
               >
-                3D Hall
+                List
               </Button>
               <Button
                 size="small"
-                variant="contained"
-                aria-pressed="true"
-                sx={{ minHeight: 34, px: { xs: 1.25, sm: 1.75 }, borderRadius: 99, fontSize: 13 }}
+                variant={isMapView ? 'contained' : 'text'}
+                aria-pressed={isMapView}
+                data-testid="view-map"
+                onClick={() => setViewMode('map')}
+                sx={{
+                  minHeight: 34,
+                  minWidth: 0,
+                  px: { xs: 1.25, sm: 1.75 },
+                  borderRadius: 99,
+                  fontSize: 13,
+                  color: isMapView ? undefined : 'text.secondary',
+                }}
               >
-                Finder
+                Map
               </Button>
             </Box>
 
-            <Button
-              size="small"
-              variant="outlined"
-              onClick={() => setThemeMode(themeMode === 'dark' ? 'light' : 'dark')}
-              aria-label={`Switch to ${themeMode === 'dark' ? 'light' : 'dark'} theme`}
-              sx={{ minWidth: 40, minHeight: 40, px: 1.25, borderColor: 'divider' }}
-            >
-              {themeMode === 'dark' ? '☀' : '☾'}
-            </Button>
+            {/* Compact action cluster: Watchlist, HUD translucent toggle, Light/Dark toggle */}
+            <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.6, flexShrink: 0 }}>
+              <Button
+                size="small"
+                variant={watchlistIds.length > 0 ? 'contained' : 'outlined'}
+                onClick={() => setWatchlistOpen(true)}
+                data-testid="open-watchlist"
+                aria-label={`Open watchlist (${watchlistIds.length} saved)`}
+                sx={{
+                  minWidth: 38,
+                  minHeight: 38,
+                  px: watchlistIds.length > 0 ? 1.15 : 0.9,
+                  borderColor: 'divider',
+                  borderRadius: 99,
+                  fontSize: 13,
+                }}
+              >
+                ★{watchlistIds.length > 0 ? ` ${watchlistIds.length}` : ''}
+              </Button>
+              <Button
+                size="small"
+                variant={surfaceStyle === 'hud' ? 'contained' : 'outlined'}
+                onClick={() => setSurfaceStyle(surfaceStyle === 'hud' ? 'editorial' : 'hud')}
+                data-testid="toggle-surface"
+                aria-pressed={surfaceStyle === 'hud'}
+                aria-label={surfaceStyle === 'hud' ? 'Switch to editorial surface' : 'Switch to translucent HUD surface'}
+                sx={{
+                  minWidth: 44,
+                  minHeight: 38,
+                  px: 1.1,
+                  borderColor: 'divider',
+                  borderRadius: 99,
+                  fontSize: 12,
+                  fontFamily: 'var(--font-mono)',
+                  fontWeight: 600,
+                }}
+              >
+                HUD
+              </Button>
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={() => setThemeMode(themeMode === 'dark' ? 'light' : 'dark')}
+                data-testid="toggle-theme"
+                aria-label={`Switch to ${themeMode === 'dark' ? 'light' : 'dark'} theme`}
+                sx={{ minWidth: 38, minHeight: 38, px: 0.9, borderColor: 'divider', borderRadius: 99 }}
+              >
+                {themeMode === 'dark' ? '☀' : '☾'}
+              </Button>
+            </Box>
           </Toolbar>
         </Container>
       </AppBar>
 
       <Container maxWidth="md" sx={{ pt: 2 }}>
-        {/* Compact category row + single search & filter summary bar (keeps results above the fold on mobile!) */}
+        {/* Compact category pills */}
         <Box sx={{ display: 'flex', gap: 0.75, overflowX: 'auto', pb: 1.25, scrollbarWidth: 'none' }} role="tablist" aria-label="Event categories">
           {CATEGORIES.map((c) => {
             const active = query.category === c.value;
@@ -173,7 +291,8 @@ function FinderContent({ onOpenHall }: Props) {
           })}
         </Box>
 
-        <Paper variant="outlined" sx={{ p: 1.25, mb: 1.75, borderRadius: 3 }}>
+        {/* Single-row search + collapsible filter summary bar (keeps result cards above the fold on mobile) */}
+        <Paper variant="outlined" className="bs-glass-panel" sx={{ p: 1.25, mb: 1.75, borderRadius: 3 }}>
           <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: { xs: 'wrap', sm: 'nowrap' } }}>
             <TextField
               size="small"
@@ -188,7 +307,7 @@ function FinderContent({ onOpenHall }: Props) {
               onClick={() => setFiltersOpen((v) => !v)}
               aria-expanded={filtersOpen}
               data-testid="toggle-filters"
-              sx={{ flexShrink: 0, whiteSpace: 'nowrap', borderColor: 'divider' }}
+              sx={{ flexShrink: 0, whiteSpace: 'nowrap', borderColor: 'divider', borderRadius: surfaceStyle === 'hud' ? 99 : undefined }}
             >
               {query.postalCode} · {query.partySize} {query.partySize === 1 ? 'seat' : 'seats'} · Filters ({activeFilterCount})
             </Button>
@@ -285,8 +404,10 @@ function FinderContent({ onOpenHall }: Props) {
                 <ToggleButtonGroup
                   size="small"
                   exclusive
-                  value={viewMode}
-                  onChange={(_, v: ViewMode | null) => v && setViewMode(v)}
+                  value={isMapView ? lastListMode : viewMode}
+                  onChange={(_, v: ViewMode | null) => {
+                    if (v === 'by_show' || v === 'by_venue') handleSelectListMode(v);
+                  }}
                   aria-label="Group results by"
                 >
                   <ToggleButton value="by_show" sx={{ minHeight: 34, py: 0 }}>By show</ToggleButton>
@@ -297,21 +418,21 @@ function FinderContent({ onOpenHall }: Props) {
           </Collapse>
         </Paper>
 
-        {/* Flexible date strip */}
+        {/* Flexible Google Flights-style date strip */}
         <DateHeatStrip
           days={response.days}
           selectedDateKey={query.dateKey}
           onSelectDate={(dateKey) => updateQuery({ dateKey })}
         />
 
-        {/* Quiet single-line source health + result count */}
+        {/* Quiet single-line source health + result guidance */}
         <SourceBar providers={response.providers} mode={response.mode} />
 
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-          Showing <strong>{filtered.length}</strong> {filtered.length === 1 ? 'option' : 'options'} · tap any available time to pick seats in 3D &amp; VR
+          Showing <strong>{filtered.length}</strong> {filtered.length === 1 ? 'option' : 'options'} · tap any available time, then pick a seat for 3D, VR &amp; MR
         </Typography>
 
-        {groups.length === 0 ? (
+        {filtered.length === 0 ? (
           <Alert
             severity="info"
             action={
@@ -331,9 +452,27 @@ function FinderContent({ onOpenHall }: Props) {
             }
           >
             {suggestedDay
-              ? `No openings match on this date — ${suggestedDay.label} has ${suggestedDay.goodSeatsCount} options with open seats.`
+              ? `No openings match on this date. ${suggestedDay.label} has ${suggestedDay.goodSeatsCount} options with open seats.`
               : 'No matching shows or venues for these filters.'}
           </Alert>
+        ) : isMapView ? (
+          <VenueMapView
+            postalCode={query.postalCode}
+            radiusMiles={query.radiusMiles}
+            occurrences={filtered}
+            partySize={query.partySize}
+            activeOccurrenceId={activeOccurrenceId}
+            activeOfferId={activeOfferId}
+            selectedSeatIds={selectedSeatIds}
+            zoomedSeatId={zoomedSeatId}
+            watchlistIds={watchlistIds}
+            onOpenOccurrence={openOccurrence}
+            onCloseOccurrence={closeOccurrence}
+            onSelectSeat={selectSeat}
+            onPickBest={pickBestSeats}
+            onExitZoom={exitSeatZoom}
+            onToggleWatchlist={toggleWatchlist}
+          />
         ) : (
           groups.map((list) => {
             const first = list[0];
@@ -352,6 +491,7 @@ function FinderContent({ onOpenHall }: Props) {
                 activeOfferId={activeOfferId}
                 selectedSeatIds={selectedSeatIds}
                 zoomedSeatId={zoomedSeatId}
+                compareSeatIds={compareSeatIds}
                 watchlistIds={watchlistIds}
                 onOpenOccurrence={openOccurrence}
                 onCloseOccurrence={closeOccurrence}
@@ -364,6 +504,39 @@ function FinderContent({ onOpenHall }: Props) {
           })
         )}
       </Container>
+
+      {/* Persistent Watchlist Slide-Over Drawer */}
+      <WatchlistDrawer
+        open={watchlistOpen}
+        watched={watchedOccurrences}
+        loading={loading}
+        onClose={() => setWatchlistOpen(false)}
+        onRefresh={() => void search()}
+        onRemove={toggleWatchlist}
+        onInspectSeats={(occId, offerId) => {
+          openOccurrence(occId, offerId);
+          pickBestSeats();
+        }}
+      />
+
+      {/* Full-viewport 70/30 Split-Screen 3D & WebXR Studio triggered the instant any seat is picked */}
+      {activeStudioTarget && (
+        <SplitSeatStudio
+          occurrence={activeStudioTarget.occ}
+          offer={activeStudioTarget.offer}
+          partySize={query.partySize}
+          selectedSeatIds={selectedSeatIds}
+          zoomedSeatId={activeStudioTarget.zoomedSeatId}
+          compareSeatIds={compareSeatIds}
+          hudHidden={hudHidden}
+          onSelectSeat={selectSeat}
+          onPickBest={pickBestSeats}
+          onExitZoom={exitSeatZoom}
+          onCloseStudio={closeOccurrence}
+          onToggleCompare={toggleCompareSeat}
+          onToggleHudHidden={() => setHudHidden(!hudHidden)}
+        />
+      )}
     </Box>
   );
 }

@@ -9,6 +9,7 @@ import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import './design/theme.css';
 import './components/components.css';
+import './design/spatialHud.css';
 import App from './App';
 
 createRoot(document.getElementById('root')!).render(

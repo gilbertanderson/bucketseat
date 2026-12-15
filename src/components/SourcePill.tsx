@@ -15,26 +15,45 @@ interface Props {
  */
 export function SourcePill({ source, showFreshness = true, now }: Props) {
   const [open, setOpen] = useState(false);
-  const [alignRight, setAlignRight] = useState(false);
+  const [offsetX, setOffsetX] = useState(0);
   const id = useId();
   const root = useRef<HTMLSpanElement>(null);
   const estimate = source.tier === 'derived';
 
+  const computeOffset = (): number => {
+    if (!root.current || typeof window === 'undefined') return 0;
+    const rect = root.current.getBoundingClientRect();
+    const margin = 12;
+    const popW = Math.min(280, window.innerWidth - margin * 2);
+    let left = rect.left;
+    if (left + popW > window.innerWidth - margin) {
+      left = window.innerWidth - margin - popW;
+    }
+    if (left < margin) {
+      left = margin;
+    }
+    return Math.round(left - rect.left);
+  };
+
   useEffect(() => {
     if (!open) return;
-    if (root.current && typeof window !== 'undefined') {
-      const rect = root.current.getBoundingClientRect();
-      setAlignRight(rect.left + 280 > window.innerWidth - 16);
-    }
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
     const onDown = (e: PointerEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
+    const onResize = () => setOffsetX(computeOffset());
     addEventListener('keydown', onKey);
     addEventListener('pointerdown', onDown);
+    addEventListener('resize', onResize);
     return () => {
       removeEventListener('keydown', onKey);
       removeEventListener('pointerdown', onDown);
+      removeEventListener('resize', onResize);
     };
   }, [open]);
+
+  const handleToggle = () => {
+    if (!open) setOffsetX(computeOffset());
+    setOpen((v) => !v);
+  };
 
   const label = estimate
     ? `BucketSeat estimate, based on ${source.derivedFrom?.map((d) => d.fullName).join(' and ') || 'source data'}`
@@ -48,13 +67,19 @@ export function SourcePill({ source, showFreshness = true, now }: Props) {
         aria-label={label}
         aria-expanded={open}
         aria-controls={id}
-        onClick={() => setOpen(!open)}
+        onClick={handleToggle}
       >
         <span className="src-name">{estimate ? 'Estimate' : source.label}</span>
         {showFreshness && !estimate && <span className="src-fresh">{ago(source.checkedAt, now)}</span>}
       </button>
       {open && (
-        <span className={`src-pop${alignRight ? ' src-pop-right' : ''}`} id={id} role="group" aria-label={`About this data from ${source.fullName}`}>
+        <span
+          className="src-pop"
+          style={{ left: offsetX }}
+          id={id}
+          role="group"
+          aria-label={`About this data from ${source.fullName}`}
+        >
           <strong className="src-pop-title">{source.fullName}</strong>
           <span className="src-pop-tier">{TIER_LABEL[source.tier]}</span>
           {source.supplied.length > 0 && <span>Supplied: {source.supplied.join(', ')}</span>}

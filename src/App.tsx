@@ -3,12 +3,13 @@ import FinderView from './views/FinderView';
 
 const HallView = lazy(() => import('./views/HallView'));
 
-type AppScreen = 'hall' | 'finder';
+type AppScreen = 'finder' | 'hall';
 
+/** Default to the fast, 2D-first Live Availability Finder; ?view=hall keeps the v1 standalone 3D hall reachable. */
 function readInitialScreen(): AppScreen {
-  if (typeof location === 'undefined') return 'hall';
+  if (typeof location === 'undefined') return 'finder';
   const params = new URLSearchParams(location.search);
-  return params.get('view') === 'finder' ? 'finder' : 'hall';
+  return params.get('view') === 'hall' ? 'hall' : 'finder';
 }
 
 export default function App() {
@@ -16,33 +17,33 @@ export default function App() {
 
   useEffect(() => {
     const url = new URL(location.href);
-    if (screen === 'finder') url.searchParams.set('view', 'finder');
+    if (screen === 'hall') url.searchParams.set('view', 'hall');
     else url.searchParams.delete('view');
     history.replaceState(null, '', url.toString());
   }, [screen]);
 
-  if (screen === 'finder') {
-    return <FinderView onOpenHall={() => setScreen('hall')} />;
+  if (screen === 'hall') {
+    return (
+      <Suspense
+        fallback={
+          <div
+            style={{
+              minHeight: '100vh',
+              display: 'grid',
+              placeItems: 'center',
+              background: '#0b0910',
+              color: '#f4f1fa',
+              fontFamily: 'Inter, system-ui, sans-serif',
+            }}
+          >
+            Loading 3D Hall…
+          </div>
+        }
+      >
+        <HallView onOpenFinder={() => setScreen('finder')} />
+      </Suspense>
+    );
   }
 
-  return (
-    <Suspense
-      fallback={
-        <div
-          style={{
-            minHeight: '100vh',
-            display: 'grid',
-            placeItems: 'center',
-            background: '#0b0910',
-            color: '#f4f1fa',
-            fontFamily: 'Inter, system-ui, sans-serif',
-          }}
-        >
-          Loading BucketSeat…
-        </div>
-      }
-    >
-      <HallView onOpenFinder={() => setScreen('finder')} />
-    </Suspense>
-  );
+  return <FinderView onOpenHall={() => setScreen('hall')} />;
 }

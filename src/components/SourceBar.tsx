@@ -41,14 +41,14 @@ export function SourceBar({ providers, mode }: Props) {
       </Box>
 
       <Collapse in={open}>
-        <Paper variant="outlined" sx={{ mt: 1, p: 2, borderRadius: 2 }}>
+        <Paper variant="outlined" className="bs-glass-panel" sx={{ mt: 1, p: 2, borderRadius: 2.5 }}>
           <Typography variant="subtitle2" sx={{ fontFamily: 'var(--font-display)', mb: 0.5 }}>
             How availability is gathered (MCP → API → Read-only fallback)
           </Typography>
           <Box component="ul" sx={{ m: 0, pl: 2.25, display: 'grid', gap: 0.5, fontSize: 13, color: 'text.secondary' }}>
-            <li><strong>Live seat maps:</strong> Alamo Drafthouse, AMC, Cinemark — open seats, blocks together, and 3D / VR view.</li>
-            <li><strong>Live listings:</strong> SeatGeek — verified listing count and all-in pricing.</li>
-            <li><strong>Schedule &amp; status:</strong> Ticketmaster Discovery, MovieGlu — on-sale status and venue links.</li>
+            <li><strong>Live seat maps:</strong> Alamo Drafthouse, AMC, Cinemark: open seats, blocks together, and 3D / VR / MR view.</li>
+            <li><strong>Live listings:</strong> SeatGeek: verified listing count and all-in pricing.</li>
+            <li><strong>Schedule &amp; status:</strong> Ticketmaster Discovery, MovieGlu: on-sale status and venue links.</li>
           </Box>
         </Paper>
       </Collapse>

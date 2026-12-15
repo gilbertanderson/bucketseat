@@ -612,6 +612,18 @@ export function buildAustinDemoResponse(query: Partial<SearchQuery> = {}, nowMs:
   );
 
   // Two separate provider items for Khruangbin -> dedupeOccurrences merges them into one row!
+  const khruGrid = buildDemoSeatMap({
+    id: 'map-khruangbin-arena',
+    rows: 8,
+    cols: 14,
+    pattern: 'plenty',
+    basePrice: 74,
+    source: sgKhru,
+    screenLabel: 'STAGE · MOODY CENTER',
+  });
+  khruGrid.venueTemplate = 'arena';
+  const khruSummary = analyzeSeatMap(khruGrid, partySize);
+
   raw.push({
     id: 'sg-khruangbin-fri',
     category: 'concert',
@@ -630,7 +642,9 @@ export function buildAustinDemoResponse(query: Partial<SearchQuery> = {}, nowMs:
         tier: 'listing_inventory',
         status: statusFromListings(142),
         listingCount: 142,
-        seatSummary: null,
+        seatSummary: khruSummary,
+        seatMapId: khruGrid.id,
+        seatMap: khruGrid,
         minPrice: 74,
         maxPrice: 310,
         medianPrice: 128,
@@ -683,7 +697,7 @@ export function buildAustinDemoResponse(query: Partial<SearchQuery> = {}, nowMs:
     hasConflict: false,
   });
 
-  // Concert 2: Sierra Ferrell at ACL Live (limited listings)
+  // Concert 2: Sierra Ferrell at ACL Live (limited listings + Hall seat map)
   const sgSierra = makeSource(
     'seatgeek',
     'SeatGeek',
@@ -695,6 +709,18 @@ export function buildAustinDemoResponse(query: Partial<SearchQuery> = {}, nowMs:
     nowMs,
     { priceBasis: 'all_in', attributionText: 'Powered by SeatGeek' },
   );
+  const sierraGrid = buildDemoSeatMap({
+    id: 'map-sierra-hall',
+    rows: 7,
+    cols: 12,
+    pattern: 'limited',
+    basePrice: 68,
+    source: sgSierra,
+    screenLabel: 'STAGE · ACL LIVE',
+  });
+  sierraGrid.venueTemplate = 'hall';
+  const sierraSummary = analyzeSeatMap(sierraGrid, partySize);
+
   raw.push({
     id: 'sg-sierra-thu',
     category: 'concert',
@@ -713,7 +739,9 @@ export function buildAustinDemoResponse(query: Partial<SearchQuery> = {}, nowMs:
         tier: 'listing_inventory',
         status: statusFromListings(24),
         listingCount: 24,
-        seatSummary: null,
+        seatSummary: sierraSummary,
+        seatMapId: sierraGrid.id,
+        seatMap: sierraGrid,
         minPrice: 68,
         maxPrice: 195,
         medianPrice: 104,

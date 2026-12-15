@@ -1,38 +1,56 @@
 import { expect, test } from '@playwright/test';
 
-test.describe('BucketSeat — 3D Hall first + Showtime Finder (Web, Mobile & Meta VR)', () => {
-  test('opens 3D Hall first by default and switches cleanly to Showtime Finder', async ({ page }) => {
+test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD & WebXR VR/MR', () => {
+  test('desktop default opens in 2D Light Editorial Finder with zero initial WebGL, supports Map + persistent Watchlist', async ({
+    page,
+  }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
 
     await page.goto('/bucketseat/');
-    await expect(page.getByTestId('hall-view')).toBeVisible();
-    await expect(page.getByTestId('hall-enter-vr')).toBeVisible();
-    await expect(page.getByTestId('switch-to-finder')).toBeVisible();
-
-    // Switch to Showtime Finder second view
-    await page.getByTestId('switch-to-finder').click();
     await expect(page.getByTestId('finder-view')).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(page.locator('html')).toHaveAttribute('data-surface', 'editorial');
+    // Zero 3D canvas mounted on initial 2D landing
+    await expect(page.locator('canvas')).toHaveCount(0);
+
     await expect(page.getByRole('heading', { name: 'Dune: Part Three' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Khruangbin' })).toBeVisible();
 
-    // Switch back to 3D Hall
-    await page.getByTestId('switch-to-hall').click();
-    await expect(page.getByTestId('hall-view')).toBeVisible();
+    // Switch to Map view and click a venue pin
+    await page.getByTestId('view-map').click();
+    await expect(page.getByTestId('venue-map-view')).toBeVisible();
+    const firstPin = page.locator('[data-testid^="map-pin-"]').first();
+    await expect(firstPin).toBeVisible();
+    await firstPin.click();
+
+    // Return to List view and toggle HUD translucent surface
+    await page.getByTestId('view-list').click();
+    await page.getByTestId('toggle-surface').click();
+    await expect(page.locator('html')).toHaveAttribute('data-surface', 'hud');
+    await page.getByTestId('toggle-surface').click();
+    await expect(page.locator('html')).toHaveAttribute('data-surface', 'editorial');
+
+    // Pin Khruangbin to Watchlist, open Watchlist drawer, and confirm persistence across reload
+    await page.getByRole('button', { name: /^Watch$/ }).first().click();
+    await page.getByTestId('open-watchlist').click();
+    await expect(page.getByTestId('watchlist-drawer')).toBeVisible();
+    await expect(page.getByTestId('watchlist-drawer')).toContainText('Khruangbin');
+    await page.getByTestId('watchlist-drawer').getByRole('button', { name: 'Close' }).click();
+
+    await page.reload();
+    await expect(page.getByTestId('open-watchlist')).toContainText('1');
     expect(errors).toEqual([]);
   });
 
-  test('desktop finder: simple 2D seat map opens first, selecting a seat reveals & zooms 3D/VR view', async ({ page }) => {
+  test('desktop 2D seat map -> seat pick launches 70/30 Split 3D Studio with seat-hopping, Compare 3 seats, H key & Esc', async ({
+    page,
+  }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
 
-    await page.goto('/bucketseat/?view=finder');
+    await page.goto('/bucketseat/');
     await expect(page.getByTestId('finder-view')).toBeVisible();
-
-    // Category filter
-    await page.getByRole('tab', { name: 'Movies' }).click();
-    await expect(page.getByRole('heading', { name: 'Dune: Part Three' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Khruangbin' })).toBeHidden();
 
     // Source pill opens provenance popover and closes on Escape
     const alamoPill = page.getByRole('button', { name: /Source: Alamo Drafthouse Cinema/i }).first();
@@ -40,33 +58,67 @@ test.describe('BucketSeat — 3D Hall first + Showtime Finder (Web, Mobile & Met
     await expect(page.getByRole('group', { name: /About this data from Alamo Drafthouse Cinema/i })).toBeVisible();
     await page.keyboard.press('Escape');
 
-    // Click a showtime button directly -> opens simple 2D seat map first (3D hidden until seat picked)
+    // Click a movie showtime tile -> opens simple 2D seat map first (still zero 3D canvas)
     await page.locator('button.avail-clickable').first().click();
     const picker = page.getByTestId('seat-map-picker');
     await expect(picker).toBeVisible();
-    await expect(picker.getByTestId('cinema-3d-viewer')).toHaveCount(0);
+    await expect(page.getByTestId('split-3d-studio')).toHaveCount(0);
+    await expect(page.locator('canvas')).toHaveCount(0);
 
-    // Selecting any open seat immediately reveals and zooms into 3D first-person perspective
+    // Selecting any open seat immediately launches the full-viewport 70/30 Split 3D Studio
     await picker.locator('button[data-seat-id]:not([disabled])').first().click();
-    await expect(picker.getByTestId('cinema-3d-viewer')).toBeVisible();
-    await expect(picker.getByText(/First-person view · Seat/i)).toBeVisible();
-    await expect(picker.getByTestId('enter-vr-button')).toBeVisible();
+    const studio = page.getByTestId('split-3d-studio');
+    await expect(studio).toBeVisible();
+    const viewer = studio.getByTestId('cinema-3d-viewer');
+    await expect(viewer).toBeVisible();
+    const initialSeat = await viewer.getAttribute('data-zoomed-seat');
+    expect(initialSeat).toBeTruthy();
 
+    // Pin seat A for Compare, hop to another seat via the docked 2D seat map, and pin seat B
+    await studio.getByTestId('pin-compare-seat').click();
+    await expect(studio.getByTestId(`compare-seat-${initialSeat}`)).toBeVisible();
+
+    const dockedSeats = studio.locator('.bs-studio-dock button[data-seat-id]:not([disabled])');
+    const seatCount = await dockedSeats.count();
+    expect(seatCount).toBeGreaterThan(2);
+    await dockedSeats.nth(seatCount - 1).click();
+    const hoppedSeat = await viewer.getAttribute('data-zoomed-seat');
+    expect(hoppedSeat).not.toBe(initialSeat);
+
+    // Toggle translucent HUD visibility with H key
+    await page.keyboard.press('h');
+    await expect(viewer).toHaveAttribute('data-hud-hidden', 'true');
+    await page.keyboard.press('h');
+    await expect(viewer).toHaveAttribute('data-hud-hidden', 'false');
+
+    // Escape returns cleanly back to the 2D seat map
     await page.keyboard.press('Escape');
-    await expect(picker.getByText('3D Auditorium overview')).toBeVisible();
+    await expect(page.getByTestId('split-3d-studio')).toHaveCount(0);
+    await expect(page.getByTestId('seat-map-picker')).toBeVisible();
+
+    // Concert Arena 3D Studio works identically (Khruangbin at Moody Center)
+    await page.getByRole('tab', { name: 'Concerts' }).click();
+    await page.getByRole('button', { name: 'Pick seats' }).first().click();
+    await page.getByTestId('pick-best-3d').click();
+    await expect(page.getByTestId('split-3d-studio')).toBeVisible();
+    await expect(page.getByTestId('cinema-3d-viewer')).toHaveAttribute('data-venue-template', 'arena');
     expect(errors).toEqual([]);
   });
 
-  test('mobile finder (390x844): single-row header, zero overflow, no clipped chips, touch select-to-3D', async ({ browser }) => {
+  test('mobile (390x844, touch): auto-enables translucent HUD, single-row header <= 66px, zero overflow, touch 70/30 Split 3D Studio', async ({
+    browser,
+  }) => {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: 'reduce' });
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
 
-    await page.goto('/bucketseat/?view=finder');
+    await page.goto('/bucketseat/');
     await expect(page.getByTestId('finder-view')).toBeVisible();
+    // Auto-detects small/touch viewport -> Cupertino / One UI translucent HUD surface
+    await expect(page.locator('html')).toHaveAttribute('data-surface', 'hud');
 
-    // Verify compact single-row AppBar (regression guard for IMG_1308 3-row sticky bar)
+    // Single-row compact header guard
     const headerHeight = await page.locator('header').first().evaluate((el) => el.getBoundingClientRect().height);
     expect(headerHeight).toBeLessThanOrEqual(66);
 
@@ -74,7 +126,7 @@ test.describe('BucketSeat — 3D Hall first + Showtime Finder (Web, Mobile & Met
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(1);
 
-    // Tap a source pill and verify popover stays within mobile viewport
+    // SourcePill popover clamps inside 390px screen
     const pill = page.getByRole('button', { name: /Source:/i }).first();
     await pill.tap();
     const popover = page.locator('.src-pop').first();
@@ -85,44 +137,47 @@ test.describe('BucketSeat — 3D Hall first + Showtime Finder (Web, Mobile & Met
     expect(box!.x + box!.width).toBeLessThanOrEqual(391);
     await page.keyboard.press('Escape');
 
-    // Tap a showtime tile -> simple 2D map -> tap open seat -> 3D first-person view launches
+    // Tap showtime -> simple 2D map -> tap open seat -> 70/30 Split 3D Studio with frosted bottom sheet
     await page.locator('button.avail-clickable').first().tap();
     const picker = page.getByTestId('seat-map-picker');
     await expect(picker).toBeVisible();
     await picker.locator('button[data-seat-id]:not([disabled])').first().tap();
-    await expect(picker.getByText(/First-person view · Seat/i)).toBeVisible();
 
+    const studio = page.getByTestId('split-3d-studio');
+    await expect(studio).toBeVisible();
+    await expect(studio.getByTestId('cinema-3d-viewer')).toBeVisible();
+    await expect(studio.getByTestId('studio-back-btn')).toBeVisible();
     expect(errors).toEqual([]);
     await context.close();
   });
 
-  test('Meta VR / WebXR: enables Enter VR in both 3D Hall and Finder 3D seat view', async ({ page }) => {
+  test('Meta VR & Mixed Reality: enables both Enter VR and Enter MR when WebXR supports immersive-vr + immersive-ar', async ({
+    page,
+  }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'xr', {
         configurable: true,
         value: {
-          isSessionSupported: async (mode: string) => mode === 'immersive-vr',
+          isSessionSupported: async (mode: string) => mode === 'immersive-vr' || mode === 'immersive-ar',
           addEventListener: () => {},
           removeEventListener: () => {},
         },
       });
     });
 
-    // 1. 3D Hall (default view) enables Enter VR
     await page.goto('/bucketseat/');
-    await expect(page.getByTestId('hall-enter-vr')).toBeEnabled();
-
-    // 2. Finder -> pick showtime -> select seat -> 3D view enables Enter VR
-    await page.getByTestId('switch-to-finder').click();
     await page.locator('button.avail-clickable').first().click();
-    await page.getByTestId('seat-map-picker').locator('button[data-seat-id]:not([disabled])').first().click();
+    await page.getByTestId('pick-best-3d').click();
 
     const enterVrBtn = page.getByTestId('enter-vr-button');
+    const enterMrBtn = page.getByTestId('enter-mr-button');
     await expect(enterVrBtn).toBeVisible();
     await expect(enterVrBtn).toBeEnabled();
-    await expect(page.getByTestId('vr-status-note')).toContainText(/Headset ready/i);
+    await expect(enterMrBtn).toBeVisible();
+    await expect(enterMrBtn).toBeEnabled();
+    await expect(page.getByTestId('vr-status-note')).toContainText(/Quest VR \+ Mixed Reality/i);
     expect(errors).toEqual([]);
   });
 });
