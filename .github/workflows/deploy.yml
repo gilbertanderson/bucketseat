@@ -24,11 +24,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run design2code:check
       - run: npm test
       - run: npm run build
-      - name: Capture the Projects-card screenshot
+      - run: npm run build-storybook && cp -r storybook-static dist/storybook
+      - name: Run Playwright E2E tests and capture Projects-card screenshot
         run: |
           npx playwright install --with-deps chromium
+          npm run test:e2e
           npx vite preview --port 4173 --strictPort &
           sleep 3
           node scripts/screenshot.mjs

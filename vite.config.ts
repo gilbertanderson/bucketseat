@@ -35,6 +35,11 @@ function contentSecurityPolicy() {
 export default defineConfig({
   base: '/bucketseat/',
   plugins: [react(), contentSecurityPolicy()],
+  server: {
+    proxy: {
+      '/api': 'http://127.0.0.1:8787',
+    },
+  },
   // The headset emulator used in development ships its own Three.js; keep one copy for everything.
   resolve: { dedupe: ['three'] },
   build: { chunkSizeWarningLimit: 2000 },
