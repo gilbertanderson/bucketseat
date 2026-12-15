@@ -333,57 +333,126 @@ function Auditorium({ grid, selectedSeatIds, onSelectSeat }: Pick<Props, 'grid' 
   const width = Math.max(11, grid.cols * COL_SPACING + 2.4);
   const depth = FIRST_ROW_Z + grid.rows * ROW_SPACING + 2.4;
   const isStage = grid.venueTemplate !== 'cinema';
-  const screenW = Math.min(width - 1.6, isStage ? 11 : 10.6);
-  const screenH = isStage ? 4.2 : 4.8;
+  const screenW = Math.min(width - 1.8, isStage ? 11 : 10.6);
+  const screenH = isStage ? 4.2 : 4.6;
+
+  // Subtle procedural cinema screen texture (rich twilight gradient + framing bars) so the screen reads cinematically in 3D/VR.
+  const screenTex = useMemo(() => {
+    if (typeof document === 'undefined') return null;
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    const g = ctx.createRadialGradient(256, 128, 24, 256, 128, 280);
+    g.addColorStop(0, isStage ? '#432d63' : '#2c4a75');
+    g.addColorStop(0.55, isStage ? '#1f1633' : '#16243d');
+    g.addColorStop(1, '#0b0e17');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 512, 256);
+    // Subtle letterbox bars + screen label
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(0, 0, 512, 22);
+    ctx.fillRect(0, 234, 512, 22);
+    ctx.fillStyle = 'rgba(226, 238, 255, 0.32)';
+    ctx.font = '600 18px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(grid.screenLabel, 256, 134);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }, [grid.screenLabel, isStage]);
 
   const seats = useMemo(() => grid.cells.filter((c) => c.state !== 'aisle'), [grid.cells]);
 
   return (
     <group>
-      <ambientLight intensity={0.48} />
-      <directionalLight position={[0, 12, 8]} intensity={0.7} />
-      <pointLight position={[0, 4.2, 1.2]} intensity={1.8} distance={24} color={isStage ? '#ffb866' : '#8ec5ff'} />
+      <ambientLight intensity={0.42} />
+      <directionalLight position={[0, 12, 9]} intensity={0.55} />
+      <pointLight position={[0, 4.2, 1.8]} intensity={2.2} distance={28} color={isStage ? '#ffb866' : '#7eb6ff'} />
+      <pointLight position={[-width / 2 + 1.2, 4.2, depth * 0.45]} intensity={1.1} distance={16} color="#e69f00" />
+      <pointLight position={[width / 2 - 1.2, 4.2, depth * 0.45]} intensity={1.1} distance={16} color="#e69f00" />
 
+      {/* Floor & stepped stadium risers with subtle illuminated aisle strips */}
       <mesh position={[0, -0.05, depth / 2 - 1]} receiveShadow>
         <boxGeometry args={[width + 1, 0.1, depth + 2]} />
-        <meshStandardMaterial color="#14151a" roughness={0.9} />
+        <meshStandardMaterial color="#121118" roughness={0.92} />
       </mesh>
-      {Array.from({ length: grid.rows }, (_, r) => (
-        <mesh key={r} position={[0, (r * ROW_RISE) / 2, FIRST_ROW_Z + r * ROW_SPACING]}>
-          <boxGeometry args={[width - 0.6, Math.max(0.18, r * ROW_RISE + 0.18), ROW_SPACING - 0.04]} />
-          <meshStandardMaterial color="#1c1d24" roughness={0.85} />
-        </mesh>
-      ))}
+      {Array.from({ length: grid.rows }, (_, r) => {
+        const z = FIRST_ROW_Z + r * ROW_SPACING;
+        const topY = r * ROW_RISE + 0.18;
+        return (
+          <group key={r}>
+            <mesh position={[0, (r * ROW_RISE) / 2, z]}>
+              <boxGeometry args={[width - 0.6, Math.max(0.18, topY), ROW_SPACING - 0.04]} />
+              <meshStandardMaterial color="#1b1824" roughness={0.85} />
+            </mesh>
+            {/* Warm amber aisle step light */}
+            <mesh position={[0, topY + 0.01, z - ROW_SPACING * 0.46]}>
+              <boxGeometry args={[0.55, 0.03, 0.05]} />
+              <meshStandardMaterial color="#e69f00" emissive="#e69f00" emissiveIntensity={0.85} />
+            </mesh>
+          </group>
+        );
+      })}
 
+      {/* Architectural side walls & warm sconces */}
       <mesh position={[-width / 2, 4.4, depth / 2 - 1]}>
         <boxGeometry args={[0.2, 9, depth + 2]} />
-        <meshStandardMaterial color="#101116" roughness={0.95} />
+        <meshStandardMaterial color="#12101a" roughness={0.95} />
       </mesh>
       <mesh position={[width / 2, 4.4, depth / 2 - 1]}>
         <boxGeometry args={[0.2, 9, depth + 2]} />
-        <meshStandardMaterial color="#101116" roughness={0.95} />
+        <meshStandardMaterial color="#12101a" roughness={0.95} />
       </mesh>
+      {[0.25, 0.55, 0.82].map((frac) => {
+        const sz = FIRST_ROW_Z + grid.rows * ROW_SPACING * frac;
+        return (
+          <group key={frac}>
+            <mesh position={[-width / 2 + 0.16, 3.6, sz]}>
+              <boxGeometry args={[0.12, 0.85, 0.18]} />
+              <meshStandardMaterial color="#f5b841" emissive="#e69f00" emissiveIntensity={0.9} />
+            </mesh>
+            <mesh position={[width / 2 - 0.16, 3.6, sz]}>
+              <boxGeometry args={[0.12, 0.85, 0.18]} />
+              <meshStandardMaterial color="#f5b841" emissive="#e69f00" emissiveIntensity={0.9} />
+            </mesh>
+          </group>
+        );
+      })}
 
+      {/* Screen or Stage */}
       {isStage ? (
         <group position={[0, 0.7, -0.4]}>
           <mesh>
             <boxGeometry args={[screenW, 1.4, 3.2]} />
-            <meshStandardMaterial color="#252230" roughness={0.75} />
+            <meshStandardMaterial color="#252035" roughness={0.75} />
+          </mesh>
+          <mesh position={[0, 0.72, 1.56]}>
+            <boxGeometry args={[screenW - 0.4, 0.05, 0.06]} />
+            <meshStandardMaterial color="#e69f00" emissive="#e69f00" emissiveIntensity={0.9} />
           </mesh>
           <mesh position={[0, 3.1, -1.3]}>
             <planeGeometry args={[screenW * 0.88, screenH]} />
-            <meshStandardMaterial color="#23324d" emissive="#2a558c" emissiveIntensity={0.65} />
+            <meshStandardMaterial map={screenTex ?? undefined} color="#ffffff" emissive="#2a558c" emissiveIntensity={0.45} />
           </mesh>
         </group>
       ) : (
         <group position={[0, 3.25, -0.5]}>
+          {/* Dark matte cinema proscenium frame */}
           <mesh>
-            <boxGeometry args={[screenW + 0.5, screenH + 0.5, 0.14]} />
-            <meshStandardMaterial color="#090a0d" />
+            <boxGeometry args={[screenW + 0.7, screenH + 0.7, 0.18]} />
+            <meshStandardMaterial color="#08070d" roughness={0.95} />
           </mesh>
-          <mesh position={[0, 0, 0.09]}>
+          <mesh position={[0, 0, 0.11]}>
             <planeGeometry args={[screenW, screenH]} />
-            <meshStandardMaterial color="#dbeafe" emissive="#7bb3ff" emissiveIntensity={0.52} roughness={0.35} />
+            <meshStandardMaterial
+              map={screenTex ?? undefined}
+              color="#ffffff"
+              emissive="#4c84cc"
+              emissiveIntensity={0.35}
+              roughness={0.4}
+            />
           </mesh>
         </group>
       )}
@@ -431,7 +500,7 @@ function SceneContent(props: Props) {
   const inXR = useXR((s) => s.mode != null);
   return (
     <>
-      <color attach="background" args={['#0b0c10']} />
+      <color attach="background" args={['#0b0910']} />
       <Auditorium grid={props.grid} selectedSeatIds={props.selectedSeatIds} onSelectSeat={props.onSelectSeat} />
       {inXR ? (
         <VRRig
@@ -474,29 +543,29 @@ export default function Cinema3DViewer(props: Props) {
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1, gap: 1, flexWrap: 'wrap' }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-          <Chip
-            size="small"
-            color={props.zoomedSeatId ? 'primary' : 'default'}
-            label={props.zoomedSeatId ? `First-person view · Seat ${props.zoomedSeatId}` : '3D Auditorium overview'}
-          />
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1, gap: 0.75, flexWrap: 'wrap' }}>
+        <Chip
+          size="small"
+          color={props.zoomedSeatId ? 'primary' : 'default'}
+          label={props.zoomedSeatId ? `First-person view · Seat ${props.zoomedSeatId}` : '3D Auditorium overview'}
+        />
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
           {props.zoomedSeatId && (
-            <Button size="small" variant="outlined" onClick={props.onExitZoom} sx={{ minHeight: 36 }}>
-              Back to overview (Esc)
+            <Button size="small" variant="outlined" onClick={props.onExitZoom} sx={{ minHeight: 36, px: 1.25 }}>
+              Overview (Esc)
             </Button>
           )}
+          <Button
+            size="small"
+            variant="contained"
+            disabled={support !== 'vr'}
+            onClick={handleEnterVR}
+            data-testid="enter-vr-button"
+            sx={{ minHeight: 36, px: 1.5 }}
+          >
+            Enter VR
+          </Button>
         </Box>
-        <Button
-          size="small"
-          variant="contained"
-          disabled={support !== 'vr'}
-          onClick={handleEnterVR}
-          data-testid="enter-vr-button"
-          sx={{ minHeight: 36 }}
-        >
-          Enter VR
-        </Button>
       </Box>
 
       <div
@@ -508,7 +577,7 @@ export default function Cinema3DViewer(props: Props) {
           height: 320,
           borderRadius: 12,
           overflow: 'hidden',
-          background: '#0b0c10',
+          background: '#0b0910',
           position: 'relative',
           touchAction: 'none',
         }}
