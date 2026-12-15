@@ -99,7 +99,10 @@ function BucketSeatShell() {
               value={query.category}
               onChange={(_, v: 'all' | Category) => updateQuery({ category: v })}
               aria-label="Event categories"
-              sx={{ ml: { md: 2 } }}
+              variant="scrollable"
+              scrollButtons="auto"
+              allowScrollButtonsMobile
+              sx={{ ml: { md: 2 }, maxWidth: '100%' }}
             >
               <Tab value="all" label="All" />
               <Tab value="movie" label="Movies" />

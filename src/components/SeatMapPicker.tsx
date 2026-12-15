@@ -1,7 +1,6 @@
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Chip from '@mui/material/Chip';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import { lazy, Suspense, useEffect, useMemo } from 'react';
@@ -191,12 +190,12 @@ export function SeatMapPicker({
                       aria-pressed={isSel}
                       onClick={() => onSelectSeat(cell.id)}
                       sx={{
-                        width: 26,
-                        height: 26,
+                        width: { xs: 30, sm: 26 },
+                        height: { xs: 30, sm: 26 },
                         p: 0,
                         borderRadius: '4px',
                         border: '1px solid',
-                        fontSize: 10,
+                        fontSize: { xs: 11, sm: 10 },
                         fontFamily: 'var(--font-mono)',
                         cursor: isOpen ? 'pointer' : 'not-allowed',
                         borderColor: isSel ? 'primary.main' : isOpen ? 'divider' : 'transparent',
@@ -230,39 +229,28 @@ export function SeatMapPicker({
           </Box>
 
           <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', mt: 1, fontSize: 12, color: 'text.secondary' }}>
-            <span>Click any open seat to zoom into its 3D view</span>
+            <span>Tap or click any open seat to zoom into its 3D / VR view</span>
           </Box>
         </Box>
 
-        {/* First-person 3D perspective */}
+        {/* First-person 3D & Meta VR perspective */}
         <Box>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1, gap: 1, flexWrap: 'wrap' }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Chip
-                size="small"
-                color={zoomedSeatId ? 'primary' : 'default'}
-                label={zoomedSeatId ? `First-person view · Seat ${zoomedSeatId}` : '3D Auditorium overview'}
-              />
-              {zoomedSeatId && (
-                <Button size="small" variant="outlined" onClick={onExitZoom} sx={{ minHeight: 32 }}>
-                  Back to overview (Esc)
-                </Button>
-              )}
-            </Box>
-          </Box>
-
           <Suspense
             fallback={
               <Box sx={{ height: 320, display: 'grid', placeItems: 'center', borderRadius: 3, bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider' }}>
-                <Typography variant="body2" color="text.secondary">Loading 3D auditorium…</Typography>
+                <Typography variant="body2" color="text.secondary">Loading 3D / VR auditorium…</Typography>
               </Box>
             }
           >
             <Cinema3DViewer
               grid={grid}
+              venueName={occurrence.venue.name}
+              showTitle={occurrence.title}
               selectedSeatIds={selectedSeatIds}
               zoomedSeatId={zoomedSeatId}
               onSelectSeat={onSelectSeat}
+              onPickBest={onPickBest}
+              onExitZoom={onExitZoom}
             />
           </Suspense>
 
