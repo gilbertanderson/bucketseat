@@ -26,6 +26,7 @@ interface Props {
   onCloseStudio: () => void;
   onToggleCompare: (seatId: string) => void;
   onToggleHudHidden: () => void;
+  onOpenVenue3D?: () => void;
 }
 
 /**
@@ -47,6 +48,7 @@ export function SplitSeatStudio({
   onCloseStudio,
   onToggleCompare,
   onToggleHudHidden,
+  onOpenVenue3D,
 }: Props) {
   const grid = offer.seatMap;
   const summary = offer.seatSummary;
@@ -160,10 +162,20 @@ export function SplitSeatStudio({
           {/* Source & quick actions */}
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.75, flexWrap: 'wrap', mb: 1.5 }}>
             <SourcePill source={offer.source} />
-            <Box sx={{ display: 'flex', gap: 0.75 }}>
+            <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
               {summary.bestBlock && (
                 <Button size="small" variant="contained" onClick={onPickBest} sx={{ minHeight: 34, px: 1.25, borderRadius: 99 }}>
                   Best {partySize}
+                </Button>
+              )}
+              {onOpenVenue3D && occurrence.category !== 'movie' && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={onOpenVenue3D}
+                  sx={{ minHeight: 34, px: 1.25, borderColor: 'divider', borderRadius: 99 }}
+                >
+                  Full 3D Hall
                 </Button>
               )}
               <Button

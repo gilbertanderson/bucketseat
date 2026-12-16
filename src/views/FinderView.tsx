@@ -17,7 +17,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import { ThemeProvider } from '@mui/material/styles';
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import type { AggregatedOccurrence, Category } from '../../shared/schema';
 import { filterAndSortOccurrences, useAggregatorStore, type SortBy, type ViewMode } from '../aggregatorStore';
 import { DateHeatStrip } from '../components/DateHeatStrip';
@@ -35,7 +35,11 @@ import { SourceBar } from '../components/SourceBar';
 import { SplitSeatStudio } from '../components/SplitSeatStudio';
 import { VenueMapView } from '../components/VenueMapView';
 import { WatchlistDrawer } from '../components/WatchlistDrawer';
+import type { VenueId } from '../data/venue';
 import { getMuiTheme } from '../design/muiTheme';
+import { useStore } from '../store';
+
+const ImmersiveVenue = lazy(() => import('../immersive/ImmersiveVenue'));
 
 const CATEGORIES: Array<{ value: 'all' | Category; label: string }> = [
   { value: 'all', label: 'All' },
@@ -82,6 +86,56 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [watchlistOpen, setWatchlistOpen] = useState(false);
   const [lastListMode, setLastListMode] = useState<'by_show' | 'by_venue'>('by_show');
+  const [venueOpen, setVenueOpen] = useState(false);
+
+  const openVenue3D = useCallback(
+    (occ: AggregatedOccurrence) => {
+      const offer = occ.offers.find((o) => o.minPrice != null) ?? occ.offers[0];
+      const base = Math.max(25, Math.round(offer?.minPrice ?? 65));
+      const venueId: VenueId =
+        occ.category === 'concert' || occ.category === 'live_theater'
+          ? 'hall'
+          : occ.venue.venueTemplate === 'arena'
+            ? 'arena'
+            : occ.venue.venueTemplate === 'stadium'
+              ? 'stadium'
+              : 'hall';
+      const when = new Date(occ.startsAtLocal).toLocaleString('en-US', {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      });
+      closeOccurrence();
+      useStore.getState().openExternal(
+        {
+          title: occ.title,
+          kind: occ.category === 'concert' ? 'Concert' : 'Live theater',
+          when,
+          venueName: occ.venue.name,
+          bookingUrl: offer?.bookingUrl ?? offer?.source.sourceUrl ?? 'https://seatgeek.com/',
+          bookingLabel: offer?.source.fullName ?? 'Provider',
+          source: offer?.source,
+          prices: {
+            value: base,
+            standard: Math.round(base * 1.45),
+            premium: Math.round(base * 2.15),
+            floor: Math.round(base * 3.1),
+          },
+        },
+        venueId,
+        query.partySize,
+      );
+      setVenueOpen(true);
+    },
+    [closeOccurrence, query.partySize],
+  );
+
+  const closeVenue3D = useCallback(() => {
+    setVenueOpen(false);
+    useStore.getState().closeExternal();
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', themeMode);
@@ -496,6 +550,7 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
             onPickBest={pickBestSeats}
             onExitZoom={exitSeatZoom}
             onToggleWatchlist={toggleWatchlist}
+            onOpenVenue3D={openVenue3D}
           />
         ) : (
           groups.map((list) => {
@@ -523,6 +578,7 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
                 onPickBest={pickBestSeats}
                 onExitZoom={exitSeatZoom}
                 onToggleWatchlist={toggleWatchlist}
+                onOpenVenue3D={openVenue3D}
               />
             );
           })
@@ -559,7 +615,17 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
           onCloseStudio={closeOccurrence}
           onToggleCompare={toggleCompareSeat}
           onToggleHudHidden={() => setHudHidden(!hudHidden)}
+          onOpenVenue3D={
+            activeStudioTarget.occ.category !== 'movie' ? () => openVenue3D(activeStudioTarget.occ) : undefined
+          }
         />
+      )}
+
+      {/* Optional full-scale 3D Concert Hall / Arena / Stadium viewer with live stage broadcast & VR/MR */}
+      {venueOpen && (
+        <Suspense fallback={null}>
+          <ImmersiveVenue onClose={closeVenue3D} />
+        </Suspense>
       )}
     </Box>
   );

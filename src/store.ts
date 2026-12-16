@@ -1,12 +1,25 @@
 import { create } from 'zustand';
+import type { SourceRef } from '../shared/schema';
 import { EVENTS, EVENT_BY_ID, soldSeats, type EventInfo } from './data/events';
-import { VENUE, setVenue, type Seat } from './data/venue';
+import { VENUE, setVenue, type Seat, type Tier, type VenueId } from './data/venue';
 import { sightline, type Sightline } from './data/sightline';
 import { bestAvailable, HOLD_MS } from './data/booking';
 
 export type Feed = 'wide' | 'close' | 'crowd' | 'section';
 export type View = 'map' | 'seat';
 export type Checkout = 'none' | 'review' | 'done';
+
+/** A real showtime or concert from the Finder opened inside the full-scale 3D Hall / Arena / Stadium. */
+export interface ExternalShow {
+  title: string;
+  kind: string;
+  when: string;
+  venueName: string;
+  bookingUrl: string;
+  bookingLabel: string;
+  source?: SourceRef;
+  prices: Record<Tier, number>;
+}
 
 // Scores are cached per venue, since seat indexes restart in each one.
 const scoreCache = new Map<string, Sightline>();
@@ -51,6 +64,10 @@ interface State {
   spin: number;
   /** Panels tucked away so the hall fills the screen (H key, or B/Y in VR). */
   uiHidden: boolean;
+  /** Set while the full-scale 3D venue previews a real concert or live-theater event from the Finder. */
+  external: ExternalShow | null;
+  openExternal: (show: ExternalShow, venueId: VenueId, groupSize: number) => void;
+  closeExternal: () => void;
   setEvent: (id: string) => void;
   pick: (index: number) => void;
   setHover: (index: number | null) => void;
@@ -74,7 +91,7 @@ interface State {
 }
 
 export const event = (): EventInfo => EVENT_BY_ID.get(useStore.getState().eventId)!;
-export const priceOf = (s: Seat, ev: EventInfo = event()) => ev.prices[s.tier];
+export const priceOf = (s: Seat, ev: EventInfo = event()) => useStore.getState().external?.prices[s.tier] ?? ev.prices[s.tier];
 
 setVenue(EVENTS[0].venueId);
 
@@ -98,6 +115,24 @@ export const useStore = create<State>((set, get) => ({
   notice: null,
   spin: 0,
   uiHidden: false,
+  external: null,
+
+  openExternal: (show, venueId, groupSize) => {
+    const ev = EVENTS.find((e) => e.venueId === venueId) ?? EVENTS[0];
+    get().setEvent(ev.id);
+    set({ external: show, groupSize: Math.max(1, Math.min(6, groupSize)), uiHidden: false, feed: 'wide' });
+  },
+  closeExternal: () =>
+    set({
+      external: null,
+      picked: [],
+      view: 'map',
+      viewSeat: null,
+      hover: null,
+      hold: null,
+      checkout: 'none',
+      uiHidden: false,
+    }),
 
   setEvent: (id) => {
     const ev = EVENT_BY_ID.get(id);
