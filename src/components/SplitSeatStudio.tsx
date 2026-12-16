@@ -6,6 +6,7 @@ import { lazy, Suspense, useEffect, useMemo } from 'react';
 import { scoreSeatCell } from '../../shared/scoring';
 import type { AggregatedOccurrence, ProviderOffer } from '../data/sources';
 import { SourceButton } from './AvailabilityChip';
+import { ArrowLeftIcon } from './HorizonIcons';
 import { SeatGrid2D } from './SeatGrid2D';
 import { SourcePill } from './SourcePill';
 
@@ -149,9 +150,10 @@ export function SplitSeatStudio({
               variant="outlined"
               onClick={onCloseStudio}
               data-testid="studio-back-btn"
-              sx={{ flexShrink: 0, minHeight: 36, px: 1.25, borderColor: 'divider', borderRadius: 99 }}
+              sx={{ flexShrink: 0, minHeight: 36, px: 1.25, gap: 0.5, borderColor: 'divider', borderRadius: 99 }}
             >
-              ← 2D Finder
+              <ArrowLeftIcon size={14} />
+              2D Finder
             </Button>
           </Box>
 

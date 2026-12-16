@@ -5,6 +5,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { scoreSeatCell } from '../../shared/scoring';
 import type { SeatCell, SeatMapGrid, SourceRef } from '../../shared/schema';
+import {
+  EyeIcon,
+  EyeOffIcon,
+  MrPassthroughIcon,
+  OverviewGridIcon,
+  StarIcon,
+  VrHeadsetIcon,
+} from '../components/HorizonIcons';
 import { SourcePill } from '../components/SourcePill';
 import { FONT } from './fonts';
 import { Btn, Label, PanelBg } from './ui3d';
@@ -272,6 +280,11 @@ function VRSeatHud({
       />
       <Btn label="Hide HUD" onClick={onToggleHidden} position={[-0.14, -0.165, 0.002]} w={0.23} h={0.05} />
       <Btn label={isMR ? 'Exit MR' : 'Exit VR'} onClick={exitXR} position={[0.14, -0.165, 0.002]} w={0.23} h={0.05} />
+      {/* Meta Horizon OS spatial window grab handle bar */}
+      <mesh position={[0, -0.242, 0.001]}>
+        <boxGeometry args={[0.14, 0.011, 0.004]} />
+        <meshBasicMaterial color="#cbd4e6" transparent opacity={0.55} />
+      </mesh>
     </group>
   );
 }
@@ -766,7 +779,7 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
         </XR>
       </Canvas>
 
-      {/* Translucent Cupertino / One UI Heads-Up Display over the 3D viewport */}
+      {/* Meta Horizon OS Spatial Heads-Up Display over the 3D viewport */}
       <div className="bs-hud-overlay">
         {hudHidden ? (
           <div className="bs-hud-row" style={{ justifyContent: 'flex-end' }}>
@@ -777,13 +790,14 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
                 onClick={props.onToggleHudHidden}
                 data-testid="toggle-hud-button"
               >
+                <EyeIcon size={15} />
                 Show HUD (H)
               </button>
             </div>
           </div>
         ) : (
           <>
-            {/* Top HUD row: perspective & sources on left, XR/Overview/HUD controls on right */}
+            {/* Top HUD row: quiet Seat & Source attribution pill on left, XR readiness pill on right */}
             <div className="bs-hud-row">
               <div className="bs-hud-card" data-testid="hud-seat-card">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -794,11 +808,12 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
                     <span
                       style={{
                         fontFamily: 'var(--font-mono)',
-                        fontSize: 11.5,
-                        padding: '2px 7px',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        padding: '2px 8px',
                         borderRadius: 999,
                         background: 'rgba(126, 224, 166, 0.18)',
-                        color: '#9ef0bf',
+                        color: '#a3f2c4',
                       }}
                     >
                       {activeScore.score}/100
@@ -814,64 +829,46 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
                 </div>
               </div>
 
-              <div className="bs-hud-pill-bar">
+              <span className="bs-hud-note" data-testid="vr-status-note">
+                {xrStatusLine(xr, xrError)}
+              </span>
+            </div>
+
+            {/* Bottom centered Meta Horizon OS floating control dock + window grab bar */}
+            <div className="bs-horizon-dock-wrap">
+              <div className="bs-horizon-dock" role="toolbar" aria-label="Spatial seat controls" data-testid="compare-bar">
                 {props.zoomedSeatId && (
                   <button
                     type="button"
                     className="bs-hud-btn"
                     onClick={props.onExitZoom}
+                    aria-label="Overview (Esc)"
                     data-testid="exit-zoom-button"
                   >
-                    Overview (Esc)
+                    <OverviewGridIcon size={15} />
+                    <span className="bs-hud-label-desktop">Overview (Esc)</span>
                   </button>
                 )}
-                {props.onToggleHudHidden && (
+
+                {props.onToggleCompare && props.zoomedSeatId && (
                   <button
                     type="button"
-                    className="bs-hud-btn"
-                    onClick={props.onToggleHudHidden}
-                    data-testid="toggle-hud-button"
+                    className={`bs-hud-btn${isPinned ? ' bs-hud-btn-active' : ''}`}
+                    disabled={!isPinned && compareSeatIds.length >= 3}
+                    onClick={() => props.onToggleCompare?.(props.zoomedSeatId!)}
+                    aria-label={isPinned ? `Unpin ${props.zoomedSeatId}` : `Pin ${props.zoomedSeatId} to compare`}
+                    data-testid="pin-compare-seat"
                   >
-                    Hide HUD (H)
+                    <StarIcon size={14} filled={isPinned} />
+                    <span>{isPinned ? props.zoomedSeatId : 'Pin'}</span>
+                    <span className="bs-hud-label-desktop">
+                      {isPinned ? 'pinned' : `${props.zoomedSeatId} (${compareSeatIds.length}/3)`}
+                    </span>
                   </button>
                 )}
-                <button
-                  type="button"
-                  className="bs-hud-btn bs-hud-btn-primary"
-                  disabled={!xr.vr}
-                  onClick={handleEnterVR}
-                  data-testid="enter-vr-button"
-                >
-                  Enter VR
-                </button>
-                <button
-                  type="button"
-                  className="bs-hud-btn bs-hud-btn-mr"
-                  disabled={!xr.mr}
-                  onClick={handleEnterMR}
-                  data-testid="enter-mr-button"
-                >
-                  Enter MR
-                </button>
-              </div>
-            </div>
 
-            {/* Bottom HUD row: Compare up to 3 seats on left, XR readiness pill on right */}
-            <div className="bs-hud-row bs-hud-row-bottom">
-              {props.onToggleCompare && (
-                <div className="bs-hud-pill-bar" data-testid="compare-bar">
-                  {props.zoomedSeatId && (
-                    <button
-                      type="button"
-                      className={`bs-hud-btn${isPinned ? ' bs-hud-btn-active' : ''}`}
-                      disabled={!isPinned && compareSeatIds.length >= 3}
-                      onClick={() => props.onToggleCompare?.(props.zoomedSeatId!)}
-                      data-testid="pin-compare-seat"
-                    >
-                      {isPinned ? `★ Pinned ${props.zoomedSeatId}` : `☆ Pin ${props.zoomedSeatId} (${compareSeatIds.length}/3)`}
-                    </button>
-                  )}
-                  {compareSeatIds.map((seatId, idx) => (
+                {props.onToggleCompare &&
+                  compareSeatIds.map((seatId, idx) => (
                     <button
                       key={seatId}
                       type="button"
@@ -882,12 +879,45 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
                       {String.fromCharCode(65 + idx)}: {seatId}
                     </button>
                   ))}
-                </div>
-              )}
 
-              <span className="bs-hud-note" data-testid="vr-status-note">
-                {xrStatusLine(xr, xrError)}
-              </span>
+                <span className="bs-horizon-divider" aria-hidden="true" />
+
+                {props.onToggleHudHidden && (
+                  <button
+                    type="button"
+                    className="bs-hud-btn"
+                    onClick={props.onToggleHudHidden}
+                    aria-label="Hide HUD (H)"
+                    data-testid="toggle-hud-button"
+                  >
+                    <EyeOffIcon size={15} />
+                    <span className="bs-hud-label-desktop">Hide HUD (H)</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className="bs-hud-btn bs-hud-btn-primary"
+                  disabled={!xr.vr}
+                  onClick={handleEnterVR}
+                  data-testid="enter-vr-button"
+                >
+                  <VrHeadsetIcon size={16} />
+                  Enter VR
+                </button>
+
+                <button
+                  type="button"
+                  className="bs-hud-btn bs-hud-btn-mr"
+                  disabled={!xr.mr}
+                  onClick={handleEnterMR}
+                  data-testid="enter-mr-button"
+                >
+                  <MrPassthroughIcon size={15} />
+                  Enter MR
+                </button>
+              </div>
+              <div className="bs-horizon-grab-bar" aria-hidden="true" />
             </div>
           </>
         )}

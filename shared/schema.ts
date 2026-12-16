@@ -15,6 +15,7 @@ export type ProviderId =
   | 'ticketmaster'
   | 'tickets_dev'
   | 'movieglu'
+  | 'gemini_search'
   | 'tmdb'
   | 'demo'
   | 'bucketseat_estimate';
@@ -23,7 +24,7 @@ export type SourceTier = 'seat_map' | 'listing_inventory' | 'status_only' | 'met
 export type AvailabilityTier = 'seat_map' | 'listing_inventory' | 'status_only';
 export type AvailabilityStatus = 'plenty' | 'limited' | 'almost_gone' | 'sold_out' | 'unverified';
 export type PriceBasis = 'all_in' | 'face_value' | 'unknown';
-export type IntegrationTransport = 'mcp' | 'api' | 'scrape' | 'demo';
+export type IntegrationTransport = 'mcp' | 'api' | 'search_grounding' | 'scrape' | 'demo';
 
 export interface SourceRef {
   providerId: ProviderId;

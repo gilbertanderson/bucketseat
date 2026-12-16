@@ -21,6 +21,15 @@ import { useEffect, useMemo, useState } from 'react';
 import type { AggregatedOccurrence, Category } from '../../shared/schema';
 import { filterAndSortOccurrences, useAggregatorStore, type SortBy, type ViewMode } from '../aggregatorStore';
 import { DateHeatStrip } from '../components/DateHeatStrip';
+import {
+  ListIcon,
+  MapPinIcon,
+  MoonIcon,
+  SlidersIcon,
+  SpatialGlassesIcon,
+  StarIcon,
+  SunIcon,
+} from '../components/HorizonIcons';
 import { OccurrenceCard } from '../components/OccurrenceCard';
 import { SourceBar } from '../components/SourceBar';
 import { SplitSeatStudio } from '../components/SplitSeatStudio';
@@ -189,12 +198,14 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
                 sx={{
                   minHeight: 34,
                   minWidth: 0,
-                  px: { xs: 1.25, sm: 1.75 },
+                  px: { xs: 1.15, sm: 1.65 },
+                  gap: 0.6,
                   borderRadius: 99,
                   fontSize: 13,
                   color: !isMapView ? undefined : 'text.secondary',
                 }}
               >
+                <ListIcon size={14} />
                 List
               </Button>
               <Button
@@ -206,18 +217,20 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
                 sx={{
                   minHeight: 34,
                   minWidth: 0,
-                  px: { xs: 1.25, sm: 1.75 },
+                  px: { xs: 1.15, sm: 1.65 },
+                  gap: 0.6,
                   borderRadius: 99,
                   fontSize: 13,
                   color: isMapView ? undefined : 'text.secondary',
                 }}
               >
+                <MapPinIcon size={14} />
                 Map
               </Button>
             </Box>
 
-            {/* Compact action cluster: Watchlist, HUD translucent toggle, Light/Dark toggle */}
-            <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.6, flexShrink: 0 }}>
+            {/* Compact Horizon OS action cluster: Watchlist, Spatial HUD toggle, Light/Dark toggle */}
+            <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}>
               <Button
                 size="small"
                 variant={watchlistIds.length > 0 ? 'contained' : 'outlined'}
@@ -227,13 +240,15 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
                 sx={{
                   minWidth: 38,
                   minHeight: 38,
-                  px: watchlistIds.length > 0 ? 1.15 : 0.9,
+                  px: watchlistIds.length > 0 ? 1.1 : 0.85,
+                  gap: 0.45,
                   borderColor: 'divider',
                   borderRadius: 99,
                   fontSize: 13,
                 }}
               >
-                ★{watchlistIds.length > 0 ? ` ${watchlistIds.length}` : ''}
+                <StarIcon size={15} filled={watchlistIds.length > 0} />
+                {watchlistIds.length > 0 ? watchlistIds.length : null}
               </Button>
               <Button
                 size="small"
@@ -241,11 +256,12 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
                 onClick={() => setSurfaceStyle(surfaceStyle === 'hud' ? 'editorial' : 'hud')}
                 data-testid="toggle-surface"
                 aria-pressed={surfaceStyle === 'hud'}
-                aria-label={surfaceStyle === 'hud' ? 'Switch to editorial surface' : 'Switch to translucent HUD surface'}
+                aria-label={surfaceStyle === 'hud' ? 'Switch to editorial surface' : 'Switch to Meta Horizon spatial HUD surface'}
                 sx={{
-                  minWidth: 44,
+                  minWidth: 42,
                   minHeight: 38,
-                  px: 1.1,
+                  px: { xs: 0.9, sm: 1.15 },
+                  gap: 0.5,
                   borderColor: 'divider',
                   borderRadius: 99,
                   fontSize: 12,
@@ -253,7 +269,8 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
                   fontWeight: 600,
                 }}
               >
-                HUD
+                <SpatialGlassesIcon size={15} />
+                <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>HUD</Box>
               </Button>
               <Button
                 size="small"
@@ -261,9 +278,9 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
                 onClick={() => setThemeMode(themeMode === 'dark' ? 'light' : 'dark')}
                 data-testid="toggle-theme"
                 aria-label={`Switch to ${themeMode === 'dark' ? 'light' : 'dark'} theme`}
-                sx={{ minWidth: 38, minHeight: 38, px: 0.9, borderColor: 'divider', borderRadius: 99 }}
+                sx={{ minWidth: 38, minHeight: 38, px: 0.85, borderColor: 'divider', borderRadius: 99 }}
               >
-                {themeMode === 'dark' ? '☀' : '☾'}
+                {themeMode === 'dark' ? <SunIcon size={15} /> : <MoonIcon size={15} />}
               </Button>
             </Box>
           </Toolbar>
@@ -307,8 +324,15 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
               onClick={() => setFiltersOpen((v) => !v)}
               aria-expanded={filtersOpen}
               data-testid="toggle-filters"
-              sx={{ flexShrink: 0, whiteSpace: 'nowrap', borderColor: 'divider', borderRadius: surfaceStyle === 'hud' ? 99 : undefined }}
+              sx={{
+                flexShrink: 0,
+                whiteSpace: 'nowrap',
+                gap: 0.75,
+                borderColor: 'divider',
+                borderRadius: surfaceStyle === 'hud' ? 99 : undefined,
+              }}
             >
+              <SlidersIcon size={14} />
               {query.postalCode} · {query.partySize} {query.partySize === 1 ? 'seat' : 'seats'} · Filters ({activeFilterCount})
             </Button>
           </Box>

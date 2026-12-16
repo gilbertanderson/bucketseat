@@ -5,6 +5,7 @@ import { buildAustinDemoResponse } from '../shared/demoData';
 import type { Category, ProviderHealth, SearchResponse } from '../shared/schema';
 import { fetchAlamoMarket, fetchAlamoSeatMap } from './adapters/alamo';
 import { fetchAmcSeatMap } from './adapters/amc';
+import { fetchGeminiSearchGrounding } from './adapters/geminiSearch';
 import { fetchSeatGeek } from './adapters/seatgeek';
 import { fetchTicketmaster } from './adapters/ticketmaster';
 import { TTL, TtlCache } from './cache';
@@ -21,12 +22,13 @@ app.get('/api/health', (c) => {
   return c.json({
     ok: true,
     service: 'bucketseat-aggregator',
-    priority: ['mcp', 'api', 'scrape'],
+    priority: ['mcp', 'api', 'search_grounding', 'scrape'],
     configuredProviders: {
       alamoLive: process.env.ENABLE_LIVE_ALAMO === '1',
       seatgeek: Boolean(process.env.SEATGEEK_CLIENT_ID),
       ticketmaster: Boolean(process.env.TICKETMASTER_API_KEY),
       amc: Boolean(process.env.AMC_VENDOR_KEY),
+      geminiSearch: Boolean(process.env.GEMINI_API_KEY),
     },
   });
 });
@@ -42,7 +44,12 @@ app.get('/api/search', async (c) => {
   if (cached) return c.json(cached);
 
   const alamoLive = process.env.ENABLE_LIVE_ALAMO === '1';
-  const hasLiveKeys = Boolean(alamoLive || process.env.SEATGEEK_CLIENT_ID || process.env.TICKETMASTER_API_KEY);
+  const hasLiveKeys = Boolean(
+    alamoLive ||
+      process.env.SEATGEEK_CLIENT_ID ||
+      process.env.TICKETMASTER_API_KEY ||
+      process.env.GEMINI_API_KEY,
+  );
   const demo = buildAustinDemoResponse({ postalCode, radiusMiles, category, partySize });
 
   if (!hasLiveKeys) {
@@ -54,6 +61,7 @@ app.get('/api/search', async (c) => {
     id: ProviderHealth['providerId'],
     label: string,
     fullName: string,
+    transport: ProviderHealth['transport'],
     fn: () => Promise<{ items: SearchResponse['occurrences']; health: ProviderHealth }>,
   ): Promise<{ items: SearchResponse['occurrences']; health: ProviderHealth }> => {
     if (breaker.isOpen(id)) {
@@ -64,7 +72,7 @@ app.get('/api/search', async (c) => {
           label,
           fullName,
           state: 'degraded',
-          transport: 'api',
+          transport,
           checkedAt: new Date().toISOString(),
           message: `Circuit open (${breaker.lastError(id) ?? 'rate-limited'})`,
         },
@@ -76,21 +84,27 @@ app.get('/api/search', async (c) => {
     return res;
   };
 
-  const [sg, tm, alamo] = await Promise.all([
-    runGuarded('seatgeek', 'SeatGeek', 'SeatGeek', () =>
+  // Run Tier-1 ticketing/cinema APIs and Tier-2 Gemini + Google Search Grounding gap-filler in parallel.
+  const [sg, tm, alamo, gemini] = await Promise.all([
+    runGuarded('seatgeek', 'SeatGeek', 'SeatGeek', 'api', () =>
       fetchSeatGeek({ postalCode, radiusMiles, category, partySize }, process.env.SEATGEEK_CLIENT_ID),
     ),
-    runGuarded('ticketmaster', 'Ticketmaster', 'Ticketmaster', () =>
+    runGuarded('ticketmaster', 'Ticketmaster', 'Ticketmaster', 'api', () =>
       fetchTicketmaster({ postalCode, radiusMiles, category, partySize }, process.env.TICKETMASTER_API_KEY),
     ),
-    runGuarded('alamo', 'Alamo', 'Alamo Drafthouse Cinema', () =>
+    runGuarded('alamo', 'Alamo', 'Alamo Drafthouse Cinema', 'api', () =>
       fetchAlamoMarket({ postalCode, category, partySize }, alamoLive),
+    ),
+    runGuarded('gemini_search', 'Google Search', 'Google Search (Gemini Grounded)', 'search_grounding', () =>
+      fetchGeminiSearchGrounding({ postalCode, radiusMiles, category, partySize }, process.env.GEMINI_API_KEY),
     ),
   ]);
 
-  const liveItems = [...sg.items, ...tm.items, ...alamo.items];
+  // Tier-1 sources come first so dedupeOccurrences always preserves live seat maps & listings while Gemini fills gaps.
+  const liveItems = [...alamo.items, ...sg.items, ...tm.items, ...gemini.items];
+  const hasLiveMovies = liveItems.some((i) => i.category === 'movie');
   const fallbackCinema =
-    alamo.items.length === 0 && category !== 'concert' && category !== 'live_theater'
+    !hasLiveMovies && category !== 'concert' && category !== 'live_theater'
       ? demo.occurrences.filter((o) => o.category === 'movie')
       : [];
 
@@ -104,7 +118,8 @@ app.get('/api/search', async (c) => {
       alamo.health,
       sg.health,
       tm.health,
-      ...demo.providers.filter((p) => !['alamo', 'seatgeek', 'ticketmaster'].includes(p.providerId)),
+      gemini.health,
+      ...demo.providers.filter((p) => !['alamo', 'seatgeek', 'ticketmaster', 'gemini_search'].includes(p.providerId)),
     ],
     days: rollupByDay(merged),
     occurrences: merged,

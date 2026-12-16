@@ -833,6 +833,7 @@ export function buildAustinDemoResponse(query: Partial<SearchQuery> = {}, nowMs:
     { providerId: 'cinemark', label: 'Cinemark', fullName: 'Cinemark Theatres', state: 'demo', transport: 'demo', checkedAt, message: 'Demo snapshot' },
     { providerId: 'seatgeek', label: 'SeatGeek', fullName: 'SeatGeek', state: 'demo', transport: 'demo', checkedAt, message: 'Demo snapshot (set SEATGEEK_CLIENT_ID for live listings)' },
     { providerId: 'ticketmaster', label: 'Ticketmaster', fullName: 'Ticketmaster', state: 'demo', transport: 'demo', checkedAt, message: 'Demo snapshot (set TICKETMASTER_API_KEY for live discovery)' },
+    { providerId: 'gemini_search', label: 'Google Search', fullName: 'Google Search (Gemini Grounded)', state: 'unconfigured', transport: 'search_grounding', checkedAt, message: 'Set GEMINI_API_KEY to fill missing theaters & showtimes via Google Search grounding' },
   ];
 
   return {
