@@ -23,6 +23,11 @@ export default defineConfig({
       testMatch: /app\.spec\.ts/,
       use: { baseURL: 'http://127.0.0.1:4173' },
     },
+    {
+      name: 'guardrails',
+      testMatch: /guardrails\.spec\.ts/,
+      use: { baseURL: 'http://127.0.0.1:4173' },
+    },
   ],
   webServer: [
     {

@@ -53,7 +53,7 @@ export function SplitSeatStudio({
   const grid = offer.seatMap;
   const summary = offer.seatSummary;
 
-  // Lock page background scroll while Split 3D Studio is open + bind Esc / H shortcuts.
+  // Lock page background scroll while Split 3D Studio is open + bind Esc / H / [ / ] shortcuts.
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -67,6 +67,12 @@ export function SplitSeatStudio({
       } else if (e.key === 'h' || e.key === 'H') {
         e.preventDefault();
         onToggleHudHidden();
+      } else if ((e.key === '[' || e.key === ']') && compareSeatIds.length >= 2) {
+        e.preventDefault();
+        const currIdx = compareSeatIds.indexOf(zoomedSeatId);
+        const step = e.key === ']' ? 1 : -1;
+        const nextIdx = currIdx < 0 ? 0 : (currIdx + step + compareSeatIds.length) % compareSeatIds.length;
+        onSelectSeat(compareSeatIds[nextIdx]);
       }
     };
     addEventListener('keydown', onKey);
@@ -74,7 +80,7 @@ export function SplitSeatStudio({
       document.body.style.overflow = prevOverflow;
       removeEventListener('keydown', onKey);
     };
-  }, [onExitZoom, onToggleHudHidden]);
+  }, [onExitZoom, onToggleHudHidden, onSelectSeat, compareSeatIds, zoomedSeatId]);
 
   const activeSeat = useMemo(() => {
     if (!grid) return null;
@@ -206,7 +212,7 @@ export function SplitSeatStudio({
           {compareSeatIds.length > 0 && (
             <Box sx={{ mt: 1.5, pt: 1.25, borderTop: '1px solid', borderColor: 'divider' }}>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75, fontWeight: 600 }}>
-                Comparing pinned seats ({compareSeatIds.length}/3)
+                Comparing pinned seats ({compareSeatIds.length}/3){compareSeatIds.length >= 2 ? ' · [ / ] to flip' : ''}
               </Typography>
               <Box sx={{ display: 'flex', gap: 0.65, flexWrap: 'wrap' }}>
                 {compareSeatIds.map((id, idx) => (

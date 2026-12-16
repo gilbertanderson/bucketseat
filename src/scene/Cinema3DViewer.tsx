@@ -3,9 +3,10 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { createXRStore, useXR, useXRInputSourceState, XR, XROrigin } from '@react-three/xr';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { scoreSeatCell } from '../../shared/scoring';
+import { computeOpticalMetrics, scoreSeatCell } from '../../shared/scoring';
 import type { SeatCell, SeatMapGrid, SourceRef } from '../../shared/schema';
 import {
+  CubeScaleIcon,
   EyeIcon,
   EyeOffIcon,
   MrPassthroughIcon,
@@ -103,7 +104,15 @@ function targetForTemplate(template: SeatMapGrid['venueTemplate']): THREE.Vector
   return new THREE.Vector3(0, 3.15, -0.5);
 }
 
-function FlatCameraRig({ grid, zoomedSeatId }: { grid: SeatMapGrid; zoomedSeatId: string | null }) {
+function FlatCameraRig({
+  grid,
+  zoomedSeatId,
+  dollhouseMode,
+}: {
+  grid: SeatMapGrid;
+  zoomedSeatId: string | null;
+  dollhouseMode: boolean;
+}) {
   const { camera } = useThree();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const controlsRef = useRef<any>(null);
@@ -120,6 +129,14 @@ function FlatCameraRig({ grid, zoomedSeatId }: { grid: SeatMapGrid; zoomedSeatId
   );
   const overviewTarget = useMemo(
     () => new THREE.Vector3(0, 1.6 + grid.rows * 0.12, FIRST_ROW_Z + grid.rows * ROW_SPACING * 0.35),
+    [grid.rows],
+  );
+  const dollhousePos = useMemo(
+    () => new THREE.Vector3(grid.cols * 0.42 + 4.2, 8.2 + grid.rows * 0.52, FIRST_ROW_Z + grid.rows * ROW_SPACING + 3.6),
+    [grid.cols, grid.rows],
+  );
+  const dollhouseTarget = useMemo(
+    () => new THREE.Vector3(0, 2.1, FIRST_ROW_Z + grid.rows * ROW_SPACING * 0.28),
     [grid.rows],
   );
 
@@ -139,27 +156,24 @@ function FlatCameraRig({ grid, zoomedSeatId }: { grid: SeatMapGrid; zoomedSeatId
     const snapImmediate = reducedMotion || !initializedRef.current;
     initializedRef.current = true;
 
-    if (zoomedSeatId) {
+    if (dollhouseMode) {
+      goalPos.current.copy(dollhousePos);
+      goalTarget.current.copy(dollhouseTarget);
+    } else if (zoomedSeatId) {
       const cell = grid.cells.find((c) => c.id === zoomedSeatId);
       if (cell) {
         const [x, y, z] = seatWorldPos(cell, grid.cols);
         goalPos.current.set(x, y + EYE_OFFSET_Y, z);
         goalTarget.current.copy(screenTarget);
-        if (snapImmediate) {
-          camera.position.copy(goalPos.current);
-          camera.lookAt(goalTarget.current);
-          controlsRef.current?.target.copy(goalTarget.current);
-          controlsRef.current?.update();
-          activeTransition.current = false;
-        } else {
-          activeTransition.current = true;
-        }
-        return;
+      } else {
+        goalPos.current.copy(overviewPos);
+        goalTarget.current.copy(overviewTarget);
       }
+    } else {
+      goalPos.current.copy(overviewPos);
+      goalTarget.current.copy(overviewTarget);
     }
 
-    goalPos.current.copy(overviewPos);
-    goalTarget.current.copy(overviewTarget);
     if (snapImmediate) {
       camera.position.copy(goalPos.current);
       camera.lookAt(goalTarget.current);
@@ -169,7 +183,7 @@ function FlatCameraRig({ grid, zoomedSeatId }: { grid: SeatMapGrid; zoomedSeatId
     } else {
       activeTransition.current = true;
     }
-  }, [zoomedSeatId, grid, camera, overviewPos, overviewTarget, screenTarget, reducedMotion]);
+  }, [zoomedSeatId, dollhouseMode, grid, camera, overviewPos, overviewTarget, dollhousePos, dollhouseTarget, screenTarget, reducedMotion]);
 
   useFrame((_, delta) => {
     if (!activeTransition.current) return;
@@ -195,8 +209,8 @@ function FlatCameraRig({ grid, zoomedSeatId }: { grid: SeatMapGrid; zoomedSeatId
       makeDefault
       enableDamping
       dampingFactor={0.08}
-      minDistance={zoomedSeatId ? 0.35 : 4}
-      maxDistance={zoomedSeatId ? 16 : 34}
+      minDistance={zoomedSeatId && !dollhouseMode ? 0.35 : 4}
+      maxDistance={zoomedSeatId && !dollhouseMode ? 16 : 36}
       maxPolarAngle={Math.PI * 0.56}
     />
   );
@@ -224,7 +238,7 @@ function VRFader({ fade }: { fade: { current: number } }) {
   );
 }
 
-/** Floating Meta Quest / PC VR / Mixed Reality seat HUD with live source attribution and one-trigger controls. */
+/** Floating Meta Quest / PC VR / Mixed Reality seat HUD with live optical telemetry, source attribution, and Tabletop MR toggle. */
 function VRSeatHud({
   grid,
   venueName,
@@ -232,6 +246,8 @@ function VRSeatHud({
   selectedSeatIds,
   zoomedSeatId,
   isMR,
+  dollhouseMode,
+  onToggleDollhouse,
   onPickBest,
   onExitZoom,
   hidden,
@@ -243,6 +259,8 @@ function VRSeatHud({
   selectedSeatIds: string[];
   zoomedSeatId: string | null;
   isMR: boolean;
+  dollhouseMode: boolean;
+  onToggleDollhouse: () => void;
   onPickBest: () => void;
   onExitZoom: () => void;
   hidden: boolean;
@@ -250,6 +268,7 @@ function VRSeatHud({
 }) {
   const seat = zoomedSeatId ? grid.cells.find((c) => c.id === zoomedSeatId) ?? null : null;
   const scored = seat ? scoreSeatCell(seat, grid.rows, grid.cols) : null;
+  const metrics = seat ? computeOpticalMetrics(seat, grid.rows, grid.cols, grid.venueTemplate) : null;
   const exitXR = () => {
     void cinemaXrStore.getState().session?.end();
   };
@@ -260,36 +279,49 @@ function VRSeatHud({
 
   return (
     <group>
-      <PanelBg w={0.58} h={0.44} />
-      <Label position={[-0.26, 0.19, 0.002]} size={0.022} font={FONT.strong} color="#6cb2ff" maxWidth={0.52}>
+      <PanelBg w={0.62} h={0.48} />
+      <Label position={[-0.28, 0.205, 0.002]} size={0.022} font={FONT.strong} color="#6cb2ff" maxWidth={0.56}>
         {showTitle}
       </Label>
-      <Label position={[-0.26, 0.15, 0.002]} size={0.015} color="#a9a9a3" maxWidth={0.52}>
-        {`${venueName} · ${isMR ? 'Mixed Reality HUD' : 'Immersive VR'}`}
+      <Label position={[-0.28, 0.165, 0.002]} size={0.015} color="#a9a9a3" maxWidth={0.56}>
+        {`${venueName} · ${isMR ? (dollhouseMode ? 'Tabletop MR 1:20' : 'Mixed Reality 1:1') : 'Immersive VR'}`}
       </Label>
-      <Label position={[-0.26, 0.105, 0.002]} size={0.017} font={FONT.strong} maxWidth={0.52}>
+      <Label position={[-0.28, 0.12, 0.002]} size={0.017} font={FONT.strong} maxWidth={0.56}>
         {seat
           ? `Seated: ${selectedSeatIds.join(', ')} · Sightline ${scored?.score ?? 0}/100`
           : 'Point & pull trigger on any open seat'}
       </Label>
-      <Label position={[-0.26, 0.055, 0.002]} size={0.014} color="#ececea" maxWidth={0.52}>
-        {scored ? scored.reason : 'Selecting a seat teleports you directly to its perspective.'}
+      <Label position={[-0.28, 0.075, 0.002]} size={0.014} color="#a3f2c4" maxWidth={0.56}>
+        {metrics
+          ? `${metrics.screenFovDeg}° FOV · ${metrics.neckPitchDeg > 0 ? '+' : ''}${metrics.neckPitchDeg}° pitch · ${metrics.distanceFt} ft · ${metrics.thxBand}`
+          : '1:20 Tabletop MR lets you inspect the whole hall at miniature scale.'}
       </Label>
-      <Label position={[-0.26, -0.015, 0.002]} size={0.013} color="#9ccbff" maxWidth={0.52}>
+      <Label position={[-0.28, 0.032, 0.002]} size={0.0135} color="#ececea" maxWidth={0.56}>
+        {scored ? scored.reason : 'Selecting a seat teleports you directly to its 1:1 perspective.'}
+      </Label>
+      <Label position={[-0.28, -0.018, 0.002]} size={0.013} color="#9ccbff" maxWidth={0.56}>
         {`Source: ${grid.source.fullName} · 3D room: BucketSeat estimate`}
       </Label>
-      <Btn label="Best seats" onClick={onPickBest} position={[-0.14, -0.095, 0.002]} w={0.23} h={0.052} active />
+      <Btn label="Best seats" onClick={onPickBest} position={[-0.15, -0.085, 0.002]} w={0.25} h={0.048} active />
       <Btn
         label={zoomedSeatId ? 'Overview' : 'Seated view'}
         onClick={() => (zoomedSeatId ? onExitZoom() : onPickBest())}
-        position={[0.14, -0.095, 0.002]}
-        w={0.23}
-        h={0.052}
+        position={[0.15, -0.085, 0.002]}
+        w={0.25}
+        h={0.048}
       />
-      <Btn label="Hide HUD" onClick={onToggleHidden} position={[-0.14, -0.165, 0.002]} w={0.23} h={0.05} />
-      <Btn label={isMR ? 'Exit MR' : 'Exit VR'} onClick={exitXR} position={[0.14, -0.165, 0.002]} w={0.23} h={0.05} />
+      <Btn
+        label={dollhouseMode ? 'True-scale 1:1' : 'Tabletop 1:20'}
+        onClick={onToggleDollhouse}
+        position={[-0.15, -0.145, 0.002]}
+        w={0.25}
+        h={0.048}
+        active={dollhouseMode}
+      />
+      <Btn label="Hide HUD" onClick={onToggleHidden} position={[0.15, -0.145, 0.002]} w={0.25} h={0.048} />
+      <Btn label={isMR ? 'Exit MR' : 'Exit VR'} onClick={exitXR} position={[0, -0.203, 0.002]} w={0.32} h={0.045} />
       {/* Meta Horizon OS spatial window grab handle bar */}
-      <mesh position={[0, -0.242, 0.001]}>
+      <mesh position={[0, -0.262, 0.001]}>
         <boxGeometry args={[0.14, 0.011, 0.004]} />
         <meshBasicMaterial color="#cbd4e6" transparent opacity={0.55} />
       </mesh>
@@ -297,7 +329,7 @@ function VRSeatHud({
   );
 }
 
-/** Manages <XROrigin> teleportation, B/Y HUD toggle, and comfort fade inside Meta Quest / OpenXR VR & MR. */
+/** Manages <XROrigin> teleportation, B/Y HUD toggle, Tabletop 1:20 MR framing, and comfort fade inside Meta Quest / OpenXR VR & MR. */
 function VRRig({
   grid,
   venueName,
@@ -305,6 +337,8 @@ function VRRig({
   selectedSeatIds,
   zoomedSeatId,
   isMR,
+  dollhouseMode,
+  onToggleDollhouse,
   onPickBest,
   onExitZoom,
 }: {
@@ -314,6 +348,8 @@ function VRRig({
   selectedSeatIds: string[];
   zoomedSeatId: string | null;
   isMR: boolean;
+  dollhouseMode: boolean;
+  onToggleDollhouse: () => void;
   onPickBest: () => void;
   onExitZoom: () => void;
 }) {
@@ -323,10 +359,11 @@ function VRRig({
   const wasPressed = useRef(false);
   const [hidden, setHidden] = useState(false);
 
-  const wantKey = zoomedSeatId ?? 'overview';
-  const [shown, setShown] = useState<{ key: string; seatId: string | null; head: number }>({
+  const wantKey = dollhouseMode ? 'dollhouse' : zoomedSeatId ?? 'overview';
+  const [shown, setShown] = useState<{ key: string; seatId: string | null; dollhouse: boolean; head: number }>({
     key: wantKey,
     seatId: zoomedSeatId,
+    dollhouse: dollhouseMode,
     head: 1.55,
   });
   const fade = useRef(0);
@@ -343,31 +380,39 @@ function VRRig({
       fade.current = Math.min(1, fade.current + dt * 5);
       if (fade.current >= 1) {
         const head = gl.xr.getCamera().position.y || 1.55;
-        setShown({ key: wantKey, seatId: zoomedSeatId, head });
+        setShown({ key: wantKey, seatId: zoomedSeatId, dollhouse: dollhouseMode, head });
       }
     } else {
       fade.current = Math.max(0, fade.current - dt * 4);
     }
   });
 
-  const cell = shown.seatId ? grid.cells.find((c) => c.id === shown.seatId) ?? null : null;
-  const originPos: [number, number, number] = cell
-    ? (() => {
-        const [x, y, z] = seatWorldPos(cell, grid.cols);
-        return [x, y + EYE_OFFSET_Y - shown.head, z];
-      })()
-    : [0, Math.max(1.2, grid.rows * ROW_RISE + 0.6), FIRST_ROW_Z + grid.rows * ROW_SPACING + 2.2];
+  const cell = !shown.dollhouse && shown.seatId ? grid.cells.find((c) => c.id === shown.seatId) ?? null : null;
+  const originPos: [number, number, number] =
+    shown.dollhouse && isMR
+      ? [0, 0, 0]
+      : shown.dollhouse
+        ? [grid.cols * 0.35 + 3.6, Math.max(4.5, grid.rows * 0.45 + 3.2), FIRST_ROW_Z + grid.rows * ROW_SPACING + 2.8]
+        : cell
+          ? (() => {
+              const [x, y, z] = seatWorldPos(cell, grid.cols);
+              return [x, y + EYE_OFFSET_Y - shown.head, z];
+            })()
+          : [0, Math.max(1.2, grid.rows * ROW_RISE + 0.6), FIRST_ROW_Z + grid.rows * ROW_SPACING + 2.2];
 
-  const originYaw = cell
-    ? (() => {
-        const [x, , z] = seatWorldPos(cell, grid.cols);
-        return Math.atan2(x, z + 0.5);
-      })()
-    : 0;
+  const originYaw =
+    shown.dollhouse && isMR
+      ? 0
+      : cell
+        ? (() => {
+            const [x, , z] = seatWorldPos(cell, grid.cols);
+            return Math.atan2(x, z + 0.5);
+          })()
+        : 0;
 
   return (
     <XROrigin position={originPos} rotation-y={originYaw}>
-      <group position={[-0.46, Math.max(0.9, shown.head - 0.34), -0.62]} rotation-y={0.52} rotation-x={-0.18}>
+      <group position={[-0.48, Math.max(0.9, shown.head - 0.34), -0.64]} rotation-y={0.52} rotation-x={-0.18}>
         <VRSeatHud
           grid={grid}
           venueName={venueName}
@@ -375,6 +420,8 @@ function VRRig({
           selectedSeatIds={selectedSeatIds}
           zoomedSeatId={zoomedSeatId}
           isMR={isMR}
+          dollhouseMode={dollhouseMode}
+          onToggleDollhouse={onToggleDollhouse}
           onPickBest={onPickBest}
           onExitZoom={onExitZoom}
           hidden={hidden}
@@ -449,18 +496,92 @@ function Curtain({ x, height, depth = 1.35 }: { x: number; height: number; depth
   );
 }
 
+/** Volumetric cinema projector light cone from booth port to widescreen proscenium (pauses for reduced motion, never blocks raycasts). */
+function ProjectorBeam({ backZ, screenW }: { backZ: number; screenW: number }) {
+  const reducedMotion = useMemo(
+    () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
+    [],
+  );
+  const { position, quaternion, length } = useMemo(() => {
+    const start = new THREE.Vector3(0, 6.8, backZ + 0.8);
+    const end = new THREE.Vector3(0, 3.25, -0.35);
+    const dir = end.clone().sub(start);
+    const len = dir.length();
+    const mid = start.clone().add(end).multiplyScalar(0.5);
+    const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+    return { position: [mid.x, mid.y, mid.z] as [number, number, number], quaternion: quat, length: len };
+  }, [backZ]);
+
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: { uTime: { value: 0 } },
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+        vertexShader: `
+          varying vec2 vUv;
+          varying vec3 vNormal;
+          varying vec3 vViewDir;
+          void main() {
+            vUv = uv;
+            vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+            vNormal = normalize(normalMatrix * normal);
+            vViewDir = normalize(-mvPos.xyz);
+            gl_Position = projectionMatrix * mvPos;
+          }
+        `,
+        fragmentShader: `
+          varying vec2 vUv;
+          varying vec3 vNormal;
+          varying vec3 vViewDir;
+          uniform float uTime;
+          void main() {
+            float fresnel = pow(abs(dot(normalize(vNormal), normalize(vViewDir))), 1.45);
+            float entryFade = smoothstep(0.0, 0.08, vUv.y);
+            float exitFade = smoothstep(1.0, 0.88, vUv.y);
+            float axial = mix(0.95, 0.2, vUv.y) * entryFade * exitFade;
+            float motes = 0.86 + 0.14 * sin(vUv.y * 22.0 - uTime * 0.75 + vUv.x * 12.566);
+            vec3 tint = mix(vec3(1.0, 0.9, 0.72), vec3(1.0, 0.68, 0.42), vUv.y);
+            float alpha = fresnel * axial * motes * 0.21;
+            gl_FragColor = vec4(tint, alpha);
+          }
+        `,
+      }),
+    [],
+  );
+
+  useFrame((_, dt) => {
+    if (!reducedMotion) mat.uniforms.uTime.value += dt;
+  });
+
+  return (
+    <mesh position={position} quaternion={quaternion} scale={[1.24, 1, 0.62]} material={mat} raycast={() => null} renderOrder={4}>
+      <cylinderGeometry args={[screenW * 0.48, 0.22, length, 28, 1, true]} />
+    </mesh>
+  );
+}
+
 function Auditorium({
   grid,
   selectedSeatIds,
   compareSeatIds,
+  hoverSeatId,
   isMR,
+  dollhouseMode,
   onSelectSeat,
+  onHoverSeat,
 }: {
   grid: SeatMapGrid;
   selectedSeatIds: string[];
   compareSeatIds: string[];
+  hoverSeatId: string | null;
   isMR: boolean;
+  dollhouseMode: boolean;
   onSelectSeat: (seatId: string) => void;
+  onHoverSeat: (seatId: string | null) => void;
 }) {
   const selected = useMemo(() => new Set(selectedSeatIds), [selectedSeatIds]);
   const compared = useMemo(() => new Set(compareSeatIds), [compareSeatIds]);
@@ -531,10 +652,10 @@ function Auditorium({
 
   return (
     <group>
-      {!isMR && <fog attach="fog" args={['#08080e', 18, 48]} />}
-      <ambientLight intensity={isArena ? 0.38 : 0.22} />
-      <hemisphereLight args={['#3a3552', '#0b0b12', 0.38]} />
-      <directionalLight position={[0, 12, 9]} intensity={0.42} />
+      {!isMR && <fog attach="fog" args={['#08080e', dollhouseMode ? 28 : 18, dollhouseMode ? 68 : 48]} />}
+      <ambientLight intensity={dollhouseMode ? 0.46 : isArena ? 0.38 : 0.22} />
+      <hemisphereLight args={['#3a3552', '#0b0b12', dollhouseMode ? 0.55 : 0.38]} />
+      <directionalLight position={[0, 12, 9]} intensity={dollhouseMode ? 0.65 : 0.42} />
 
       {/* Warm cinema/stage bounce light thrown back onto the seating rows */}
       <primitive object={screenTarget} position={[0, 0.5, depth * 0.6]} />
@@ -550,12 +671,37 @@ function Auditorium({
       />
       <pointLight position={[0, 6.8, depth * 0.5]} intensity={5.5} distance={depth} color="#4d5d9c" />
 
+      {/* Volumetric cinema projector light cone */}
+      {!isMR && !isArena && !isHall && <ProjectorBeam backZ={backZ} screenW={screenW} />}
+
       {/* Floor & stepped risers (minimal/translucent in Mixed Reality passthrough so the real room surrounds the stage) */}
-      {!isMR && (
+      {(!isMR || dollhouseMode) && (
         <mesh position={[0, -0.05, depth / 2 - 1]} receiveShadow>
           <boxGeometry args={[width + 1.4, 0.1, depth + 2.4]} />
-          <meshStandardMaterial color="#131118" roughness={0.95} />
+          <meshStandardMaterial color={dollhouseMode ? '#1b2030' : '#131118'} roughness={0.92} />
         </mesh>
+      )}
+
+      {/* Luminous architectural diorama plinth rim in 1:20 Dollhouse / Tabletop MR mode */}
+      {dollhouseMode && (
+        <group position={[0, 0.02, depth / 2 - 1]}>
+          <mesh position={[0, 0, -(depth + 2.4) / 2]}>
+            <boxGeometry args={[width + 1.46, 0.05, 0.06]} />
+            <meshBasicMaterial color="#6cb2ff" toneMapped={false} />
+          </mesh>
+          <mesh position={[0, 0, (depth + 2.4) / 2]}>
+            <boxGeometry args={[width + 1.46, 0.05, 0.06]} />
+            <meshBasicMaterial color="#6cb2ff" toneMapped={false} />
+          </mesh>
+          <mesh position={[-(width + 1.4) / 2, 0, 0]}>
+            <boxGeometry args={[0.06, 0.05, depth + 2.46]} />
+            <meshBasicMaterial color="#6cb2ff" toneMapped={false} />
+          </mesh>
+          <mesh position={[(width + 1.4) / 2, 0, 0]}>
+            <boxGeometry args={[0.06, 0.05, depth + 2.46]} />
+            <meshBasicMaterial color="#6cb2ff" toneMapped={false} />
+          </mesh>
+        </group>
       )}
 
       {Array.from({ length: grid.rows }, (_, r) => {
@@ -568,8 +714,8 @@ function Auditorium({
               <meshStandardMaterial
                 color={isArena ? '#181c2b' : '#1d1a24'}
                 roughness={0.88}
-                transparent={isMR}
-                opacity={isMR ? 0.55 : 1}
+                transparent={isMR && !dollhouseMode}
+                opacity={isMR && !dollhouseMode ? 0.55 : 1}
               />
             </mesh>
             {/* Illuminated LED step lights along center & outer aisle edges */}
@@ -587,41 +733,45 @@ function Auditorium({
         );
       })}
 
-      {/* Side walls with acoustic panels, warm sconces, back wall, ceiling & projector port (omitted in Mixed Reality passthrough) */}
+      {/* Single-sided inward-facing auditorium shell: fully enclosed when seated inside, cleanly cutaway in Overview & 1:20 Dollhouse */}
       {!isMR && (
         <>
           {[-1, 1].map((side) => (
             <group key={side} position={[side * (width / 2), 0, 0]}>
-              <mesh position={[0, 4.6, depth / 2 - 1]}>
-                <boxGeometry args={[0.22, 9.6, depth + 2.4]} />
+              <mesh
+                position={[0, 4.6, depth / 2 - 1]}
+                rotation={[0, side === -1 ? Math.PI / 2 : -Math.PI / 2, 0]}
+              >
+                <planeGeometry args={[depth + 2.4, 9.6]} />
                 <meshStandardMaterial color={isHall ? '#1a1417' : isArena ? '#101420' : '#120f17'} roughness={0.95} />
               </mesh>
-              {Array.from({ length: Math.floor(depth / 2.6) }, (_, i) => (
-                <group key={i} position={[-side * 0.14, 0, 1.6 + i * 2.6]}>
-                  <mesh position={[0, 4.2, 0]}>
-                    <boxGeometry args={[0.08, 5.2, 2.2]} />
-                    <meshStandardMaterial
-                      color={isArena ? (i % 2 ? '#182033' : '#1e273e') : i % 2 ? '#241d2e' : '#2b2236'}
-                      roughness={1}
-                    />
-                  </mesh>
-                  <mesh position={[-side * 0.05, 2.5, 0]}>
-                    <boxGeometry args={[0.08, 0.44, 0.22]} />
-                    <meshBasicMaterial color={isArena ? '#8ec5ff' : '#ffcf8a'} toneMapped={false} />
-                  </mesh>
-                </group>
-              ))}
+              {(!dollhouseMode || side === -1) &&
+                Array.from({ length: Math.floor(depth / 2.6) }, (_, i) => (
+                  <group key={i} position={[-side * 0.14, 0, 1.6 + i * 2.6]}>
+                    <mesh position={[0, 4.2, 0]}>
+                      <boxGeometry args={[0.08, 5.2, 2.2]} />
+                      <meshStandardMaterial
+                        color={isArena ? (i % 2 ? '#182033' : '#1e273e') : i % 2 ? '#241d2e' : '#2b2236'}
+                        roughness={1}
+                      />
+                    </mesh>
+                    <mesh position={[-side * 0.05, 2.5, 0]}>
+                      <boxGeometry args={[0.08, 0.44, 0.22]} />
+                      <meshBasicMaterial color={isArena ? '#8ec5ff' : '#ffcf8a'} toneMapped={false} />
+                    </mesh>
+                  </group>
+                ))}
             </group>
           ))}
           <pointLight position={[-width / 2 + 0.7, 2.6, depth * 0.38]} intensity={1.7} distance={7} color={isArena ? '#6cb2ff' : '#ffb070'} />
           <pointLight position={[width / 2 - 0.7, 2.6, depth * 0.38]} intensity={1.7} distance={7} color={isArena ? '#6cb2ff' : '#ffb070'} />
-          {/* Back wall, ceiling & luminous cinema projector booth port */}
-          <mesh position={[0, 4.6, backZ + 1]}>
-            <boxGeometry args={[width + 1.4, 9.6, 0.2]} />
+          {/* Back wall & ceiling face inward only so overview & dollhouse orbit views never clip */}
+          <mesh position={[0, 4.6, backZ + 1]} rotation={[0, Math.PI, 0]}>
+            <planeGeometry args={[width + 1.4, 9.6]} />
             <meshStandardMaterial color="#0f0d14" roughness={0.95} />
           </mesh>
-          <mesh position={[0, 9.3, depth / 2 - 1]}>
-            <boxGeometry args={[width + 1.4, 0.2, depth + 2.4]} />
+          <mesh position={[0, 9.3, depth / 2 - 1]} rotation={[Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[width + 1.4, depth + 2.4]} />
             <meshStandardMaterial color="#0b0a0f" roughness={0.95} />
           </mesh>
           {!isArena && (
@@ -701,21 +851,35 @@ function Auditorium({
         </group>
       )}
 
-      {/* Upholstered auditorium seats with reclined backrests & armrests */}
+      {/* Upholstered auditorium seats with reclined backrests, armrests & interactive hover halo */}
       {seats.map((cell) => {
         const [x, y, z] = seatWorldPos(cell, grid.cols);
         const isSel = selected.has(cell.id);
         const isComp = compared.has(cell.id);
-        const color = seatColor(cell, isSel, isComp);
         const canClick = cell.state === 'open';
-        const emissive = isSel ? '#6cb2ff' : isComp ? '#146c3f' : '#000000';
+        const isHov = canClick && hoverSeatId === cell.id && !isSel;
+        const color = isHov ? '#9ad1ff' : seatColor(cell, isSel, isComp);
+        const emissive = isSel ? '#6cb2ff' : isHov ? '#6cb2ff' : isComp ? '#146c3f' : '#000000';
+        const emissiveIntensity = isSel ? 0.55 : isHov ? 0.46 : isComp ? 0.35 : 0;
         return (
           <group
             key={cell.id}
-            position={[x, y, z]}
+            position={[x, y + (isHov ? 0.04 : 0), z]}
             onClick={(e) => {
               e.stopPropagation();
               if (canClick) onSelectSeat(cell.id);
+            }}
+            onPointerOver={(e) => {
+              if (!canClick) return;
+              e.stopPropagation();
+              onHoverSeat(cell.id);
+              if (typeof document !== 'undefined') document.body.style.cursor = 'pointer';
+            }}
+            onPointerOut={(e) => {
+              if (!canClick) return;
+              e.stopPropagation();
+              onHoverSeat(null);
+              if (typeof document !== 'undefined') document.body.style.cursor = '';
             }}
           >
             <mesh position={[0, 0.24, -0.02]}>
@@ -723,7 +887,7 @@ function Auditorium({
               <meshStandardMaterial
                 color={color}
                 emissive={emissive}
-                emissiveIntensity={isSel ? 0.55 : isComp ? 0.35 : 0}
+                emissiveIntensity={emissiveIntensity}
                 roughness={0.7}
               />
             </mesh>
@@ -732,7 +896,7 @@ function Auditorium({
               <meshStandardMaterial
                 color={color}
                 emissive={emissive}
-                emissiveIntensity={isSel ? 0.5 : isComp ? 0.3 : 0}
+                emissiveIntensity={emissiveIntensity * 0.9}
                 roughness={0.7}
               />
             </mesh>
@@ -749,20 +913,42 @@ function Auditorium({
   );
 }
 
-function SceneContent(props: Cinema3DViewerProps) {
+interface SceneContentProps extends Cinema3DViewerProps {
+  dollhouseMode: boolean;
+  hoverSeatId: string | null;
+  onHoverSeat: (seatId: string | null) => void;
+  onToggleDollhouse: () => void;
+}
+
+function SceneContent(props: SceneContentProps) {
   const xrMode = useXR((s) => s.mode);
   const inXR = xrMode != null;
   const isMR = xrMode === 'immersive-ar';
+  const tabletopMR = isMR && props.dollhouseMode;
+
+  const auditorium = (
+    <Auditorium
+      grid={props.grid}
+      selectedSeatIds={props.selectedSeatIds}
+      compareSeatIds={props.compareSeatIds ?? []}
+      hoverSeatId={props.hoverSeatId}
+      isMR={isMR}
+      dollhouseMode={props.dollhouseMode}
+      onSelectSeat={props.onSelectSeat}
+      onHoverSeat={props.onHoverSeat}
+    />
+  );
+
   return (
     <>
       {!isMR && <color attach="background" args={['#090a12']} />}
-      <Auditorium
-        grid={props.grid}
-        selectedSeatIds={props.selectedSeatIds}
-        compareSeatIds={props.compareSeatIds ?? []}
-        isMR={isMR}
-        onSelectSeat={props.onSelectSeat}
-      />
+      {tabletopMR ? (
+        <group position={[0, 1.02, -0.78]} scale={0.055}>
+          {auditorium}
+        </group>
+      ) : (
+        auditorium
+      )}
       {inXR ? (
         <VRRig
           grid={props.grid}
@@ -771,11 +957,13 @@ function SceneContent(props: Cinema3DViewerProps) {
           selectedSeatIds={props.selectedSeatIds}
           zoomedSeatId={props.zoomedSeatId}
           isMR={isMR}
+          dollhouseMode={props.dollhouseMode}
+          onToggleDollhouse={props.onToggleDollhouse}
           onPickBest={props.onPickBest}
           onExitZoom={props.onExitZoom}
         />
       ) : (
-        <FlatCameraRig grid={props.grid} zoomedSeatId={props.zoomedSeatId} />
+        <FlatCameraRig grid={props.grid} zoomedSeatId={props.zoomedSeatId} dollhouseMode={props.dollhouseMode} />
       )}
     </>
   );
@@ -792,16 +980,37 @@ function xrStatusLine(xr: XRSupportState, error: string | null): string {
 
 /**
  * Lazy-loaded procedural 3D cinema / concert hall / arena viewer supporting:
- * - Desktop & mobile first-person seat-view inspection with Cupertino / One UI frosted translucent HUD
+ * - Desktop & mobile first-person seat-view inspection with Meta Horizon OS frosted translucent HUD
+ * - Volumetric cinema projector light cone, THX/SMPTE optical telemetry, and 3D seat hover previews
+ * - 1:20 Tabletop Mixed Reality Dollhouse <-> 1:1 True-Scale Seated mode
  * - Meta Quest & PC VR (`immersive-vr`) AND Mixed Reality passthrough (`immersive-ar`) via WebXR
- * - Instant A/B/C comparison across up to 3 pinned seats
+ * - Instant A/B/C comparison across up to 3 pinned seats with live score delta
  */
 export default function Cinema3DViewer(props: Cinema3DViewerProps) {
   const xr = useXRSupport();
   const [xrError, setXrError] = useState<string | null>(null);
+  const [dollhouseMode, setDollhouseMode] = useState(false);
+  const [hoverSeatId, setHoverSeatId] = useState<string | null>(null);
   const compareSeatIds = props.compareSeatIds ?? [];
   const hudHidden = Boolean(props.hudHidden);
   const isEmbedded = props.mode === 'embedded';
+
+  // Switching to another seat glides directly out of 1:20 dollhouse into 1:1 first-person view.
+  useEffect(() => {
+    setDollhouseMode(false);
+  }, [props.zoomedSeatId]);
+
+  useEffect(() => {
+    return () => {
+      if (typeof document !== 'undefined') document.body.style.cursor = '';
+    };
+  }, []);
+
+  const handleSelectSeat = (seatId: string) => {
+    setDollhouseMode(false);
+    setHoverSeatId(null);
+    props.onSelectSeat(seatId);
+  };
 
   const activeSeat = useMemo(() => {
     const id = props.zoomedSeatId ?? props.selectedSeatIds[0];
@@ -813,12 +1022,52 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
     [activeSeat, props.grid.rows, props.grid.cols],
   );
 
+  const activeMetrics = useMemo(
+    () => (activeSeat ? computeOpticalMetrics(activeSeat, props.grid.rows, props.grid.cols, props.grid.venueTemplate) : null),
+    [activeSeat, props.grid.rows, props.grid.cols, props.grid.venueTemplate],
+  );
+
+  const hoveredSeat = useMemo(
+    () => (hoverSeatId ? props.grid.cells.find((c) => c.id === hoverSeatId) ?? null : null),
+    [hoverSeatId, props.grid.cells],
+  );
+
+  const hoveredScore = useMemo(
+    () => (hoveredSeat ? scoreSeatCell(hoveredSeat, props.grid.rows, props.grid.cols) : null),
+    [hoveredSeat, props.grid.rows, props.grid.cols],
+  );
+
+  const hoveredMetrics = useMemo(
+    () => (hoveredSeat ? computeOpticalMetrics(hoveredSeat, props.grid.rows, props.grid.cols, props.grid.venueTemplate) : null),
+    [hoveredSeat, props.grid.rows, props.grid.cols, props.grid.venueTemplate],
+  );
+
+  const compareDelta = useMemo(() => {
+    if (!activeSeat || !activeScore || compareSeatIds.length < 2) return null;
+    let bestOther: { id: string; letter: string; score: number } | null = null;
+    compareSeatIds.forEach((id, idx) => {
+      if (id === activeSeat.id) return;
+      const c = props.grid.cells.find((cell) => cell.id === id);
+      if (!c) return;
+      const s = scoreSeatCell(c, props.grid.rows, props.grid.cols).score;
+      if (!bestOther || s > bestOther.score) {
+        bestOther = { id, letter: String.fromCharCode(65 + idx), score: s };
+      }
+    });
+    if (!bestOther) return null;
+    const other = bestOther as { id: string; letter: string; score: number };
+    const diff = activeScore.score - other.score;
+    if (diff > 0) return { text: `+${diff} vs ${other.letter}: ${other.id}`, tone: 'positive' as const };
+    if (diff < 0) return { text: `${diff} vs ${other.letter}: ${other.id}`, tone: 'negative' as const };
+    return { text: `Tied with ${other.letter}: ${other.id}`, tone: 'neutral' as const };
+  }, [activeSeat, activeScore, compareSeatIds, props.grid.cells, props.grid.rows, props.grid.cols]);
+
   const estimateSource: SourceRef = useMemo(
     () => ({
       providerId: 'bucketseat_estimate',
       label: 'Estimate',
       fullName: 'BucketSeat 3D View & Sightline Estimate',
-      supplied: ['procedural 3D venue view', 'seat sightline score', 'front-row check'],
+      supplied: ['procedural 3D venue view', 'THX/SMPTE optical telemetry', 'seat sightline score', 'front-row check'],
       tier: 'derived',
       checkedAt: props.grid.source.checkedAt,
       fromCache: false,
@@ -847,6 +1096,7 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
       data-zoomed-seat={props.zoomedSeatId ?? ''}
       data-venue-template={props.grid.venueTemplate}
       data-hud-hidden={hudHidden ? 'true' : 'false'}
+      data-dollhouse={dollhouseMode ? 'true' : 'false'}
       style={{
         width: '100%',
         height: isEmbedded ? 340 : '100%',
@@ -863,7 +1113,14 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
         gl={{ antialias: true, alpha: true }}
       >
         <XR store={cinemaXrStore}>
-          <SceneContent {...props} />
+          <SceneContent
+            {...props}
+            dollhouseMode={dollhouseMode}
+            hoverSeatId={hoverSeatId}
+            onHoverSeat={setHoverSeatId}
+            onToggleDollhouse={() => setDollhouseMode((d) => !d)}
+            onSelectSeat={handleSelectSeat}
+          />
         </XR>
       </Canvas>
 
@@ -885,12 +1142,16 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
           </div>
         ) : (
           <>
-            {/* Top HUD row: quiet Seat & Source attribution pill on left, XR readiness pill on right */}
+            {/* Top HUD row: Seat, Optical Telemetry & Source attribution on left, XR readiness pill on right */}
             <div className="bs-hud-row">
               <div className="bs-hud-card" data-testid="hud-seat-card">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <span className="bs-hud-title">
-                    {props.zoomedSeatId ? `First-person · Seat ${props.zoomedSeatId}` : '3D Venue Overview'}
+                    {dollhouseMode
+                      ? '1:20 Tabletop Dollhouse'
+                      : props.zoomedSeatId
+                        ? `First-person · Seat ${props.zoomedSeatId}`
+                        : '3D Venue Overview'}
                   </span>
                   {activeScore && (
                     <span
@@ -907,7 +1168,30 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
                       {activeScore.score}/100
                     </span>
                   )}
+                  {compareDelta && (
+                    <span
+                      className={`bs-hud-delta bs-hud-delta-${compareDelta.tone}`}
+                      data-testid="compare-delta-badge"
+                    >
+                      {compareDelta.text}
+                    </span>
+                  )}
                 </div>
+
+                {activeMetrics && (
+                  <div className="bs-hud-telemetry" data-testid="optical-telemetry">
+                    <span className="bs-hud-telemetry-pill">{activeMetrics.screenFovDeg}° FOV</span>
+                    <span className="bs-hud-telemetry-pill">
+                      {activeMetrics.neckPitchDeg > 0 ? `+${activeMetrics.neckPitchDeg}` : activeMetrics.neckPitchDeg}° pitch
+                    </span>
+                    <span className="bs-hud-telemetry-pill bs-hud-telemetry-desktop">{activeMetrics.offAxisDeg}° axis</span>
+                    <span className="bs-hud-telemetry-pill">{activeMetrics.distanceFt} ft</span>
+                    <span className={`bs-hud-telemetry-band bs-hud-band-${activeMetrics.thxBand.toLowerCase()}`}>
+                      {activeMetrics.thxBand}
+                    </span>
+                  </div>
+                )}
+
                 <span className="bs-hud-sub">
                   {activeScore ? `${activeScore.reason} · ${props.venueName}` : `${props.showTitle} · ${props.venueName}`}
                 </span>
@@ -922,14 +1206,27 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
               </span>
             </div>
 
-            {/* Bottom centered Meta Horizon OS floating control dock + window grab bar */}
+            {/* Bottom centered Meta Horizon OS floating control dock + hover preview pill + window grab bar */}
             <div className="bs-horizon-dock-wrap">
+              {hoveredSeat && hoveredScore && hoveredMetrics && (
+                <div className="bs-hud-hover-pill" role="status" data-testid="seat-hover-pill">
+                  <strong>Seat {hoveredSeat.id}</strong>
+                  <span>· {hoveredScore.score}/100</span>
+                  <span>· {hoveredMetrics.screenFovDeg}° FOV</span>
+                  <span>· {hoveredMetrics.thxBand}</span>
+                  <span className="bs-hud-label-desktop">· Click to sit</span>
+                </div>
+              )}
+
               <div className="bs-horizon-dock" role="toolbar" aria-label="Spatial seat controls" data-testid="compare-bar">
                 {props.zoomedSeatId && (
                   <button
                     type="button"
                     className="bs-hud-btn"
-                    onClick={props.onExitZoom}
+                    onClick={() => {
+                      setDollhouseMode(false);
+                      props.onExitZoom();
+                    }}
                     aria-label="Overview (Esc)"
                     data-testid="exit-zoom-button"
                   >
@@ -937,6 +1234,18 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
                     <span className="bs-hud-label-desktop">Overview (Esc)</span>
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  className={`bs-hud-btn${dollhouseMode ? ' bs-hud-btn-active' : ''}`}
+                  onClick={() => setDollhouseMode((d) => !d)}
+                  aria-label={dollhouseMode ? 'Switch to 1:1 seated view' : 'Switch to 1:20 tabletop dollhouse view'}
+                  aria-pressed={dollhouseMode}
+                  data-testid="toggle-dollhouse"
+                >
+                  <CubeScaleIcon size={15} />
+                  <span className="bs-hud-label-desktop">{dollhouseMode ? 'Seated 1:1' : 'Dollhouse'}</span>
+                </button>
 
                 {props.onToggleCompare && props.zoomedSeatId && (
                   <button
@@ -961,7 +1270,7 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
                       key={seatId}
                       type="button"
                       className={`bs-hud-btn${seatId === props.zoomedSeatId ? ' bs-hud-btn-active' : ''}`}
-                      onClick={() => props.onSelectSeat(seatId)}
+                      onClick={() => handleSelectSeat(seatId)}
                       data-testid={`compare-seat-${seatId}`}
                     >
                       {String.fromCharCode(65 + idx)}: {seatId}

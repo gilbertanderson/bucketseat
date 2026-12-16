@@ -87,13 +87,13 @@ export function SeatGrid2D({ grid, selectedSeatIds, compareSeatIds = [], compact
                     aria-pressed={isSel}
                     onClick={() => onSelectSeat(cell.id)}
                     sx={{
-                      width: cellSize,
-                      height: cellSize,
+                      width: compact ? 'var(--bs-seat-cell, 22px)' : cellSize,
+                      height: compact ? 'var(--bs-seat-cell, 22px)' : cellSize,
                       flexShrink: 0,
                       p: 0,
                       borderRadius: '5px',
                       border: '1.5px solid',
-                      fontSize: compact ? 9.5 : 10.5,
+                      fontSize: compact ? 'var(--bs-seat-font, 9.5px)' : 10.5,
                       fontFamily: 'var(--font-mono)',
                       cursor: isOpen ? 'pointer' : 'not-allowed',
                       borderColor: isSel
