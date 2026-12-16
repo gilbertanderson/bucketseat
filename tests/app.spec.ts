@@ -189,4 +189,18 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     await expect(page.getByTestId('vr-status-note')).toContainText(/Quest VR \+ Mixed Reality/i);
     expect(errors).toEqual([]);
   });
+
+  test('Live URL (MCP) inspector opens a normalized seat map directly into 70/30 Split 3D Studio', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+
+    await page.goto('/bucketseat/');
+    await page.getByTestId('toggle-mcp-inspector').click();
+    await expect(page.getByTestId('live-url-inspector')).toBeVisible();
+    await page.getByTestId('mcp-demo-cinema').click();
+
+    await expect(page.getByTestId('split-3d-studio')).toBeVisible();
+    await expect(page.getByTestId('cinema-3d-viewer')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
 });

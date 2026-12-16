@@ -68,6 +68,7 @@ interface AggregatorState {
   setSortBy: (sort: SortBy) => void;
   search: () => Promise<void>;
   openOccurrence: (occurrenceId: string, offerProviderId?: string) => void;
+  injectLiveOccurrence: (occurrence: AggregatedOccurrence, autoZoomBest?: boolean) => void;
   closeOccurrence: () => void;
   selectSeat: (seatId: string) => void;
   pickBestSeats: () => void;
@@ -170,6 +171,26 @@ export const useAggregatorStore = create<AggregatorState>((set, get) => ({
       activeOfferId: found.offer.providerId,
       selectedSeatIds: [],
       zoomedSeatId: null,
+      compareSeatIds: [],
+      hudHidden: false,
+    });
+  },
+
+  /** Inject an MCP-inspected live seat map into the store and optionally jump straight into the 70/30 Split 3D Studio. */
+  injectLiveOccurrence: (occurrence, autoZoomBest = true) => {
+    const { response } = get();
+    const offer = occurrence.offers[0];
+    if (!offer) return;
+    const filtered = response.occurrences.filter((o) => o.id !== occurrence.id);
+    const best = offer.seatSummary?.bestBlock;
+    const bestSeatIds = autoZoomBest && best ? best.seatIds : [];
+    const zoomed = bestSeatIds.length > 0 ? bestSeatIds[Math.floor(bestSeatIds.length / 2)] : null;
+    set({
+      response: { ...response, occurrences: [occurrence, ...filtered] },
+      activeOccurrenceId: occurrence.id,
+      activeOfferId: offer.providerId,
+      selectedSeatIds: bestSeatIds,
+      zoomedSeatId: zoomed,
       compareSeatIds: [],
       hudHidden: false,
     });
