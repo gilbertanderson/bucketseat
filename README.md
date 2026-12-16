@@ -1,6 +1,6 @@
 # BucketSeat
 
-**Step into any seat before you book it.** A WebXR seat-booking prototype built for PC VR, which also runs in Quest's browser and in any normal browser.
+**Step into any seat before you book it.** A WebXR App for finding live movie theater, concert, and live-theater seat availability and previewing seats in first-person 3D, VR, and Mixed Reality across desktop, mobile, PC VR, and Meta Quest.
 
 **Try it:** [gilbertanderson.com/bucketseat](https://gilbertanderson.com/bucketseat/)
 
