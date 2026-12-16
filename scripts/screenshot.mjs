@@ -1,4 +1,4 @@
-// Captures the Projects-card screenshot from a running preview server.
+// Captures the Projects-card screenshot from a running preview server (2D Finder -> 70/30 Split 3D Studio).
 // Usage: node scripts/screenshot.mjs [url] [out]
 import { chromium } from 'playwright';
 
@@ -10,11 +10,12 @@ const browser = await chromium.launch({
 });
 const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 }, reducedMotion: 'reduce' })).newPage();
 await page.goto(url);
-await page.getByRole('heading', { name: 'Dune: Part Three' }).waitFor({ timeout: 30000 });
-await page.getByRole('button', { name: 'Pick seats in 3D' }).first().click();
-await page.getByTestId('seat-map-picker').waitFor({ timeout: 15000 });
-await page.locator('button[data-seat-id]:not([disabled])').first().click();
-await page.waitForTimeout(2500);
+await page.getByTestId('finder-view').waitFor({ timeout: 30000 });
+await page.locator('button.avail-clickable').first().click();
+await page.getByTestId('pick-best-3d').click();
+await page.getByTestId('cinema-3d-viewer').waitFor({ timeout: 30000 });
+// Software rendering in CI is slow, so give the scene several frames to settle.
+await page.waitForTimeout(3500);
 await page.screenshot({ path: out, type: 'jpeg', quality: 86 });
 await browser.close();
 console.log(`saved ${out}`);

@@ -115,7 +115,13 @@ export const useStore = create<State>((set, get) => ({
       set({ notice: 'You have seats on hold. Release them to pick different seats.' });
       return;
     }
-    set({ picked: [index], viewSeat: get().view === 'seat' ? index : get().viewSeat, notice: null });
+    set({
+      picked: [index],
+      view: 'seat',
+      viewSeat: index,
+      feed: get().feed === 'wide' ? 'close' : get().feed,
+      notice: null,
+    });
   },
   setHover: (index) => set({ hover: index }),
   pickBest: () => {

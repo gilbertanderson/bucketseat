@@ -26,7 +26,7 @@ export function scoreSeatCell(cell: SeatCell, rows: number, cols: number): { sco
 
   const depthDesc = isFrontRow ? 'Front row' : rowRatio < 0.45 ? 'Lower-mid row' : rowRatio <= 0.78 ? 'Center-depth row' : 'Back row';
   const sideDesc = centerDist < 0.25 ? 'centered' : colRatio < 0.5 ? (isExtremeSide ? 'far left' : 'left of center') : isExtremeSide ? 'far right' : 'right of center';
-  const caveat = isFrontRow ? ' — steep upward neck tilt' : isExtremeSide ? ' — angled view of screen' : ' — clear sightline';
+  const caveat = isFrontRow ? ' · steep upward neck tilt' : isExtremeSide ? ' · angled view of screen' : ' · clear sightline';
 
   return {
     score,

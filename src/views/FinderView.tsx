@@ -1,0 +1,578 @@
+import Alert from '@mui/material/Alert';
+import AppBar from '@mui/material/AppBar';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
+import Collapse from '@mui/material/Collapse';
+import Container from '@mui/material/Container';
+import CssBaseline from '@mui/material/CssBaseline';
+import FormControl from '@mui/material/FormControl';
+import InputLabel from '@mui/material/InputLabel';
+import MenuItem from '@mui/material/MenuItem';
+import Paper from '@mui/material/Paper';
+import Select from '@mui/material/Select';
+import TextField from '@mui/material/TextField';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
+import Toolbar from '@mui/material/Toolbar';
+import Typography from '@mui/material/Typography';
+import { ThemeProvider } from '@mui/material/styles';
+import { useEffect, useMemo, useState } from 'react';
+import type { AggregatedOccurrence, Category } from '../../shared/schema';
+import { filterAndSortOccurrences, useAggregatorStore, type SortBy, type ViewMode } from '../aggregatorStore';
+import { DateHeatStrip } from '../components/DateHeatStrip';
+import {
+  ListIcon,
+  MapPinIcon,
+  MoonIcon,
+  SlidersIcon,
+  SpatialGlassesIcon,
+  StarIcon,
+  SunIcon,
+} from '../components/HorizonIcons';
+import { OccurrenceCard } from '../components/OccurrenceCard';
+import { SourceBar } from '../components/SourceBar';
+import { SplitSeatStudio } from '../components/SplitSeatStudio';
+import { VenueMapView } from '../components/VenueMapView';
+import { WatchlistDrawer } from '../components/WatchlistDrawer';
+import { getMuiTheme } from '../design/muiTheme';
+
+const CATEGORIES: Array<{ value: 'all' | Category; label: string }> = [
+  { value: 'all', label: 'All' },
+  { value: 'movie', label: 'Movies' },
+  { value: 'concert', label: 'Concerts' },
+  { value: 'live_theater', label: 'Theater' },
+];
+
+interface Props {
+  onOpenHall?: () => void;
+}
+
+function FinderContent({ onOpenHall: _onOpenHall }: Props) {
+  const themeMode = useAggregatorStore((s) => s.themeMode);
+  const surfaceStyle = useAggregatorStore((s) => s.surfaceStyle);
+  const query = useAggregatorStore((s) => s.query);
+  const viewMode = useAggregatorStore((s) => s.viewMode);
+  const sortBy = useAggregatorStore((s) => s.sortBy);
+  const loading = useAggregatorStore((s) => s.loading);
+  const response = useAggregatorStore((s) => s.response);
+  const activeOccurrenceId = useAggregatorStore((s) => s.activeOccurrenceId);
+  const activeOfferId = useAggregatorStore((s) => s.activeOfferId);
+  const selectedSeatIds = useAggregatorStore((s) => s.selectedSeatIds);
+  const zoomedSeatId = useAggregatorStore((s) => s.zoomedSeatId);
+  const compareSeatIds = useAggregatorStore((s) => s.compareSeatIds);
+  const hudHidden = useAggregatorStore((s) => s.hudHidden);
+  const watchlistIds = useAggregatorStore((s) => s.watchlistIds);
+
+  const setThemeMode = useAggregatorStore((s) => s.setThemeMode);
+  const setSurfaceStyle = useAggregatorStore((s) => s.setSurfaceStyle);
+  const updateQuery = useAggregatorStore((s) => s.updateQuery);
+  const setViewMode = useAggregatorStore((s) => s.setViewMode);
+  const setSortBy = useAggregatorStore((s) => s.setSortBy);
+  const search = useAggregatorStore((s) => s.search);
+  const openOccurrence = useAggregatorStore((s) => s.openOccurrence);
+  const closeOccurrence = useAggregatorStore((s) => s.closeOccurrence);
+  const selectSeat = useAggregatorStore((s) => s.selectSeat);
+  const pickBestSeats = useAggregatorStore((s) => s.pickBestSeats);
+  const exitSeatZoom = useAggregatorStore((s) => s.exitSeatZoom);
+  const toggleCompareSeat = useAggregatorStore((s) => s.toggleCompareSeat);
+  const setHudHidden = useAggregatorStore((s) => s.setHudHidden);
+  const toggleWatchlist = useAggregatorStore((s) => s.toggleWatchlist);
+
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [watchlistOpen, setWatchlistOpen] = useState(false);
+  const [lastListMode, setLastListMode] = useState<'by_show' | 'by_venue'>('by_show');
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', themeMode);
+  }, [themeMode]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-surface', surfaceStyle);
+  }, [surfaceStyle]);
+
+  useEffect(() => {
+    void search();
+  }, [search]);
+
+  const filtered = useMemo(
+    () => filterAndSortOccurrences(response.occurrences, query, sortBy),
+    [response.occurrences, query, sortBy],
+  );
+
+  const groups = useMemo(() => {
+    const map = new Map<string, AggregatedOccurrence[]>();
+    const groupMode = viewMode === 'map' ? lastListMode : viewMode;
+    for (const occ of filtered) {
+      const key = groupMode === 'by_show' ? `${occ.category}::${occ.title}` : `venue::${occ.venue.id}`;
+      const list = map.get(key) ?? [];
+      list.push(occ);
+      map.set(key, list);
+    }
+    return [...map.values()];
+  }, [filtered, viewMode, lastListMode]);
+
+  const watchedOccurrences = useMemo(
+    () => response.occurrences.filter((o) => watchlistIds.includes(o.id)),
+    [response.occurrences, watchlistIds],
+  );
+
+  const activeStudioTarget = useMemo(() => {
+    if (!activeOccurrenceId || !zoomedSeatId) return null;
+    const occ = response.occurrences.find((o) => o.id === activeOccurrenceId);
+    if (!occ) return null;
+    const offer = occ.offers.find((o) => o.providerId === activeOfferId) ?? occ.offers[0];
+    if (!offer?.seatMap) return null;
+    return { occ, offer, zoomedSeatId };
+  }, [activeOccurrenceId, activeOfferId, zoomedSeatId, response.occurrences]);
+
+  const suggestedDay = useMemo(() => {
+    if (filtered.length > 0 || !query.dateKey) return null;
+    return response.days.find((d) => d.dateKey !== query.dateKey && d.goodSeatsCount > 0) ?? null;
+  }, [filtered.length, query.dateKey, response.days]);
+
+  const activeFilterCount =
+    (query.onlyAvailable ? 1 : 0) +
+    (query.requireTogether ? 1 : 0) +
+    (query.skipFrontRow ? 1 : 0) +
+    (!query.includeUnverified ? 1 : 0);
+
+  const isMapView = viewMode === 'map';
+
+  const handleSelectListMode = (mode: 'by_show' | 'by_venue') => {
+    setLastListMode(mode);
+    setViewMode(mode);
+  };
+
+  return (
+    <Box
+      data-testid="finder-view"
+      data-surface={surfaceStyle}
+      sx={{ minHeight: '100vh', bgcolor: 'background.default', color: 'text.primary', pb: 6 }}
+    >
+      {/* Single-row 56px sticky bar — zero wrapping even on 390px mobile */}
+      <AppBar
+        position="sticky"
+        color="default"
+        elevation={0}
+        className="bs-topbar"
+        sx={{ borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}
+      >
+        <Container maxWidth="md">
+          <Toolbar disableGutters sx={{ minHeight: 56, gap: 0.75, justifyContent: 'space-between' }}>
+            <Typography
+              variant="h6"
+              component="h1"
+              sx={{
+                fontFamily: 'var(--font-display)',
+                fontWeight: 700,
+                letterSpacing: '-0.02em',
+                fontSize: { xs: 17, sm: 20 },
+                flexShrink: 0,
+              }}
+            >
+              Bucket<Box component="span" sx={{ color: 'primary.main' }}>Seat</Box>
+            </Typography>
+
+            {/* Primary List | Map segmented pill */}
+            <Box
+              component="nav"
+              aria-label="Result view"
+              className="bs-segmented"
+              sx={{
+                display: 'inline-flex',
+                p: 0.35,
+                gap: 0.3,
+                borderRadius: 99,
+                border: '1px solid',
+                borderColor: 'divider',
+                bgcolor: 'background.default',
+              }}
+            >
+              <Button
+                size="small"
+                variant={!isMapView ? 'contained' : 'text'}
+                aria-pressed={!isMapView}
+                data-testid="view-list"
+                onClick={() => setViewMode(lastListMode)}
+                sx={{
+                  minHeight: 34,
+                  minWidth: 0,
+                  px: { xs: 1.15, sm: 1.65 },
+                  gap: 0.6,
+                  borderRadius: 99,
+                  fontSize: 13,
+                  color: !isMapView ? undefined : 'text.secondary',
+                }}
+              >
+                <ListIcon size={14} />
+                List
+              </Button>
+              <Button
+                size="small"
+                variant={isMapView ? 'contained' : 'text'}
+                aria-pressed={isMapView}
+                data-testid="view-map"
+                onClick={() => setViewMode('map')}
+                sx={{
+                  minHeight: 34,
+                  minWidth: 0,
+                  px: { xs: 1.15, sm: 1.65 },
+                  gap: 0.6,
+                  borderRadius: 99,
+                  fontSize: 13,
+                  color: isMapView ? undefined : 'text.secondary',
+                }}
+              >
+                <MapPinIcon size={14} />
+                Map
+              </Button>
+            </Box>
+
+            {/* Compact Horizon OS action cluster: Watchlist, Spatial HUD toggle, Light/Dark toggle */}
+            <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}>
+              <Button
+                size="small"
+                variant={watchlistIds.length > 0 ? 'contained' : 'outlined'}
+                onClick={() => setWatchlistOpen(true)}
+                data-testid="open-watchlist"
+                aria-label={`Open watchlist (${watchlistIds.length} saved)`}
+                sx={{
+                  minWidth: 38,
+                  minHeight: 38,
+                  px: watchlistIds.length > 0 ? 1.1 : 0.85,
+                  gap: 0.45,
+                  borderColor: 'divider',
+                  borderRadius: 99,
+                  fontSize: 13,
+                }}
+              >
+                <StarIcon size={15} filled={watchlistIds.length > 0} />
+                {watchlistIds.length > 0 ? watchlistIds.length : null}
+              </Button>
+              <Button
+                size="small"
+                variant={surfaceStyle === 'hud' ? 'contained' : 'outlined'}
+                onClick={() => setSurfaceStyle(surfaceStyle === 'hud' ? 'editorial' : 'hud')}
+                data-testid="toggle-surface"
+                aria-pressed={surfaceStyle === 'hud'}
+                aria-label={surfaceStyle === 'hud' ? 'Switch to editorial surface' : 'Switch to Meta Horizon spatial HUD surface'}
+                sx={{
+                  minWidth: 42,
+                  minHeight: 38,
+                  px: { xs: 0.9, sm: 1.15 },
+                  gap: 0.5,
+                  borderColor: 'divider',
+                  borderRadius: 99,
+                  fontSize: 12,
+                  fontFamily: 'var(--font-mono)',
+                  fontWeight: 600,
+                }}
+              >
+                <SpatialGlassesIcon size={15} />
+                <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>HUD</Box>
+              </Button>
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={() => setThemeMode(themeMode === 'dark' ? 'light' : 'dark')}
+                data-testid="toggle-theme"
+                aria-label={`Switch to ${themeMode === 'dark' ? 'light' : 'dark'} theme`}
+                sx={{ minWidth: 38, minHeight: 38, px: 0.85, borderColor: 'divider', borderRadius: 99 }}
+              >
+                {themeMode === 'dark' ? <SunIcon size={15} /> : <MoonIcon size={15} />}
+              </Button>
+            </Box>
+          </Toolbar>
+        </Container>
+      </AppBar>
+
+      <Container maxWidth="md" sx={{ pt: 2 }}>
+        {/* Compact category pills */}
+        <Box sx={{ display: 'flex', gap: 0.75, overflowX: 'auto', pb: 1.25, scrollbarWidth: 'none' }} role="tablist" aria-label="Event categories">
+          {CATEGORIES.map((c) => {
+            const active = query.category === c.value;
+            return (
+              <Chip
+                key={c.value}
+                role="tab"
+                aria-selected={active}
+                clickable
+                label={c.label}
+                color={active ? 'primary' : 'default'}
+                variant={active ? 'filled' : 'outlined'}
+                onClick={() => updateQuery({ category: c.value })}
+                sx={{ minHeight: 36, px: 0.75, fontWeight: 600, borderRadius: 99 }}
+              />
+            );
+          })}
+        </Box>
+
+        {/* Single-row search + collapsible filter summary bar (keeps result cards above the fold on mobile) */}
+        <Paper variant="outlined" className="bs-glass-panel" sx={{ p: 1.25, mb: 1.75, borderRadius: 3 }}>
+          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: { xs: 'wrap', sm: 'nowrap' } }}>
+            <TextField
+              size="small"
+              fullWidth
+              placeholder="Search movies, artists, or venues…"
+              value={query.query}
+              onChange={(e) => updateQuery({ query: e.target.value })}
+              slotProps={{ htmlInput: { 'aria-label': 'Search movies, artists, or venues' } }}
+            />
+            <Button
+              variant={filtersOpen ? 'contained' : 'outlined'}
+              onClick={() => setFiltersOpen((v) => !v)}
+              aria-expanded={filtersOpen}
+              data-testid="toggle-filters"
+              sx={{
+                flexShrink: 0,
+                whiteSpace: 'nowrap',
+                gap: 0.75,
+                borderColor: 'divider',
+                borderRadius: surfaceStyle === 'hud' ? 99 : undefined,
+              }}
+            >
+              <SlidersIcon size={14} />
+              {query.postalCode} · {query.partySize} {query.partySize === 1 ? 'seat' : 'seats'} · Filters ({activeFilterCount})
+            </Button>
+          </Box>
+
+          <Collapse in={filtersOpen}>
+            <Box sx={{ pt: 1.75, mt: 1.5, borderTop: '1px solid', borderColor: 'divider', display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(4, 1fr)' }, gap: 1.25 }}>
+                <TextField
+                  label="ZIP / Area"
+                  size="small"
+                  value={query.postalCode}
+                  onChange={(e) => updateQuery({ postalCode: e.target.value })}
+                  slotProps={{ htmlInput: { 'aria-label': 'Postal code' } }}
+                />
+                <FormControl size="small">
+                  <InputLabel id="radius-label">Radius</InputLabel>
+                  <Select
+                    labelId="radius-label"
+                    label="Radius"
+                    value={query.radiusMiles}
+                    onChange={(e) => updateQuery({ radiusMiles: Number(e.target.value) })}
+                  >
+                    {[5, 10, 15, 25, 50].map((mi) => (
+                      <MenuItem key={mi} value={mi}>{mi} mi</MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+                <FormControl size="small">
+                  <InputLabel id="party-label">Seats</InputLabel>
+                  <Select
+                    labelId="party-label"
+                    label="Seats"
+                    value={query.partySize}
+                    onChange={(e) => updateQuery({ partySize: Number(e.target.value) })}
+                  >
+                    {[1, 2, 3, 4, 5, 6].map((n) => (
+                      <MenuItem key={n} value={n}>{n} {n === 1 ? 'seat' : 'seats'}</MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+                <FormControl size="small">
+                  <InputLabel id="sort-label">Sort</InputLabel>
+                  <Select
+                    labelId="sort-label"
+                    label="Sort"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as SortBy)}
+                  >
+                    <MenuItem value="best_seats">Best seats</MenuItem>
+                    <MenuItem value="soonest">Soonest</MenuItem>
+                    <MenuItem value="lowest_price">Lowest price</MenuItem>
+                    <MenuItem value="closest">Closest</MenuItem>
+                  </Select>
+                </FormControl>
+              </Box>
+
+              <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
+                  <Chip
+                    clickable
+                    size="small"
+                    color={query.onlyAvailable ? 'primary' : 'default'}
+                    variant={query.onlyAvailable ? 'filled' : 'outlined'}
+                    label={query.onlyAvailable ? '✓ Only available' : 'Include sold out'}
+                    onClick={() => updateQuery({ onlyAvailable: !query.onlyAvailable })}
+                  />
+                  <Chip
+                    clickable
+                    size="small"
+                    color={query.requireTogether ? 'primary' : 'default'}
+                    variant={query.requireTogether ? 'filled' : 'outlined'}
+                    label={query.requireTogether ? `✓ ${query.partySize}+ together` : 'Any seats'}
+                    onClick={() => updateQuery({ requireTogether: !query.requireTogether })}
+                  />
+                  <Chip
+                    clickable
+                    size="small"
+                    color={query.skipFrontRow ? 'primary' : 'default'}
+                    variant={query.skipFrontRow ? 'filled' : 'outlined'}
+                    label={query.skipFrontRow ? '✓ Skip front row' : 'Skip front row'}
+                    onClick={() => updateQuery({ skipFrontRow: !query.skipFrontRow })}
+                  />
+                  <Chip
+                    clickable
+                    size="small"
+                    color={query.includeUnverified ? 'primary' : 'default'}
+                    variant={query.includeUnverified ? 'filled' : 'outlined'}
+                    label={query.includeUnverified ? '✓ Include schedule-only' : 'Verified only'}
+                    onClick={() => updateQuery({ includeUnverified: !query.includeUnverified })}
+                  />
+                </Box>
+
+                <ToggleButtonGroup
+                  size="small"
+                  exclusive
+                  value={isMapView ? lastListMode : viewMode}
+                  onChange={(_, v: ViewMode | null) => {
+                    if (v === 'by_show' || v === 'by_venue') handleSelectListMode(v);
+                  }}
+                  aria-label="Group results by"
+                >
+                  <ToggleButton value="by_show" sx={{ minHeight: 34, py: 0 }}>By show</ToggleButton>
+                  <ToggleButton value="by_venue" sx={{ minHeight: 34, py: 0 }}>By venue</ToggleButton>
+                </ToggleButtonGroup>
+              </Box>
+            </Box>
+          </Collapse>
+        </Paper>
+
+        {/* Flexible Google Flights-style date strip */}
+        <DateHeatStrip
+          days={response.days}
+          selectedDateKey={query.dateKey}
+          onSelectDate={(dateKey) => updateQuery({ dateKey })}
+        />
+
+        {/* Quiet single-line source health + result guidance */}
+        <SourceBar providers={response.providers} mode={response.mode} />
+
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          Showing <strong>{filtered.length}</strong> {filtered.length === 1 ? 'option' : 'options'} · tap any available time, then pick a seat for 3D, VR &amp; MR
+        </Typography>
+
+        {filtered.length === 0 ? (
+          <Alert
+            severity="info"
+            action={
+              suggestedDay ? (
+                <Button color="inherit" size="small" onClick={() => updateQuery({ dateKey: suggestedDay.dateKey })}>
+                  Switch to {suggestedDay.label}
+                </Button>
+              ) : (
+                <Button
+                  color="inherit"
+                  size="small"
+                  onClick={() => updateQuery({ dateKey: undefined, skipFrontRow: false, onlyAvailable: false, query: '' })}
+                >
+                  Reset filters
+                </Button>
+              )
+            }
+          >
+            {suggestedDay
+              ? `No openings match on this date. ${suggestedDay.label} has ${suggestedDay.goodSeatsCount} options with open seats.`
+              : 'No matching shows or venues for these filters.'}
+          </Alert>
+        ) : isMapView ? (
+          <VenueMapView
+            postalCode={query.postalCode}
+            radiusMiles={query.radiusMiles}
+            occurrences={filtered}
+            partySize={query.partySize}
+            activeOccurrenceId={activeOccurrenceId}
+            activeOfferId={activeOfferId}
+            selectedSeatIds={selectedSeatIds}
+            zoomedSeatId={zoomedSeatId}
+            watchlistIds={watchlistIds}
+            onOpenOccurrence={openOccurrence}
+            onCloseOccurrence={closeOccurrence}
+            onSelectSeat={selectSeat}
+            onPickBest={pickBestSeats}
+            onExitZoom={exitSeatZoom}
+            onToggleWatchlist={toggleWatchlist}
+          />
+        ) : (
+          groups.map((list) => {
+            const first = list[0];
+            const cardTitle = viewMode === 'by_show' ? first.title : first.venue.name;
+            const cardSubtitle = viewMode === 'by_show' ? first.subtitle : `${first.venue.address} · ${first.venue.city}, ${first.venue.state}`;
+            return (
+              <OccurrenceCard
+                key={viewMode === 'by_show' ? `${first.category}-${first.title}` : first.venue.id}
+                title={cardTitle}
+                subtitle={cardSubtitle}
+                rating={viewMode === 'by_show' ? first.rating : undefined}
+                runtimeMinutes={viewMode === 'by_show' ? first.runtimeMinutes : undefined}
+                occurrences={list}
+                partySize={query.partySize}
+                activeOccurrenceId={activeOccurrenceId}
+                activeOfferId={activeOfferId}
+                selectedSeatIds={selectedSeatIds}
+                zoomedSeatId={zoomedSeatId}
+                compareSeatIds={compareSeatIds}
+                watchlistIds={watchlistIds}
+                onOpenOccurrence={openOccurrence}
+                onCloseOccurrence={closeOccurrence}
+                onSelectSeat={selectSeat}
+                onPickBest={pickBestSeats}
+                onExitZoom={exitSeatZoom}
+                onToggleWatchlist={toggleWatchlist}
+              />
+            );
+          })
+        )}
+      </Container>
+
+      {/* Persistent Watchlist Slide-Over Drawer */}
+      <WatchlistDrawer
+        open={watchlistOpen}
+        watched={watchedOccurrences}
+        loading={loading}
+        onClose={() => setWatchlistOpen(false)}
+        onRefresh={() => void search()}
+        onRemove={toggleWatchlist}
+        onInspectSeats={(occId, offerId) => {
+          openOccurrence(occId, offerId);
+          pickBestSeats();
+        }}
+      />
+
+      {/* Full-viewport 70/30 Split-Screen 3D & WebXR Studio triggered the instant any seat is picked */}
+      {activeStudioTarget && (
+        <SplitSeatStudio
+          occurrence={activeStudioTarget.occ}
+          offer={activeStudioTarget.offer}
+          partySize={query.partySize}
+          selectedSeatIds={selectedSeatIds}
+          zoomedSeatId={activeStudioTarget.zoomedSeatId}
+          compareSeatIds={compareSeatIds}
+          hudHidden={hudHidden}
+          onSelectSeat={selectSeat}
+          onPickBest={pickBestSeats}
+          onExitZoom={exitSeatZoom}
+          onCloseStudio={closeOccurrence}
+          onToggleCompare={toggleCompareSeat}
+          onToggleHudHidden={() => setHudHidden(!hudHidden)}
+        />
+      )}
+    </Box>
+  );
+}
+
+export default function FinderView(props: Props) {
+  const themeMode = useAggregatorStore((s) => s.themeMode);
+  const theme = useMemo(() => getMuiTheme(themeMode), [themeMode]);
+
+  return (
+    <ThemeProvider theme={theme}>
+      <CssBaseline />
+      <FinderContent {...props} />
+    </ThemeProvider>
+  );
+}

@@ -4,26 +4,65 @@ import { pickContiguousFromSeed } from '../shared/scoring';
 import type { AggregatedOccurrence, Category, ProviderOffer, SearchQuery, SearchResponse } from '../shared/schema';
 import type { ColorMode } from './design/muiTheme';
 
-export type ViewMode = 'by_show' | 'by_venue';
+export type ViewMode = 'by_show' | 'by_venue' | 'map';
 export type SortBy = 'best_seats' | 'soonest' | 'lowest_price' | 'closest';
+export type SurfaceStyle = 'editorial' | 'hud';
+
+const WATCHLIST_KEY = 'bucketseat.watchlist.v2';
+
+function loadWatchlist(): string[] {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(WATCHLIST_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveWatchlist(ids: string[]): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(WATCHLIST_KEY, JSON.stringify(ids));
+  } catch {
+    // ignore quota errors in private browsing
+  }
+}
+
+/** Auto-detect spatial XR/MR/Meta Glasses or small touch devices -> default to Cupertino/One UI translucent HUD. */
+export function detectInitialSurface(): SurfaceStyle {
+  if (typeof navigator !== 'undefined' && /OculusBrowser|Quest|Meta|Ray-Ban|Mobile|iPhone|Android/i.test(navigator.userAgent)) {
+    return 'hud';
+  }
+  if (typeof window !== 'undefined' && window.innerWidth <= 760) {
+    return 'hud';
+  }
+  return 'editorial';
+}
 
 interface AggregatorState {
   themeMode: ColorMode;
+  surfaceStyle: SurfaceStyle;
   query: SearchQuery;
   viewMode: ViewMode;
   sortBy: SortBy;
   loading: boolean;
   response: SearchResponse;
-  /** Currently expanded occurrence & offer for seat picking / offer comparison. */
+  /** Currently inspected showing/event for 2D seat map & 70/30 Split 3D studio. */
   activeOccurrenceId: string | null;
   activeOfferId: string | null;
   /** Selected seat IDs in the active seat map (e.g. ["F-6", "F-7"]). */
   selectedSeatIds: string[];
-  /** When non-null, the 3D view zooms straight into this seat's first-person perspective. */
+  /** Non-null activates the 70/30 Split 3D Studio zoomed straight to this seat's first-person perspective. */
   zoomedSeatId: string | null;
+  /** Up to 3 pinned seats for instant A/B/C first-person comparison. */
+  compareSeatIds: string[];
+  /** Hides floating HUD overlays over the 3D stage (H key). */
+  hudHidden: boolean;
   watchlistIds: string[];
 
   setThemeMode: (mode: ColorMode) => void;
+  setSurfaceStyle: (style: SurfaceStyle) => void;
   updateQuery: (patch: Partial<SearchQuery>) => void;
   setViewMode: (mode: ViewMode) => void;
   setSortBy: (sort: SortBy) => void;
@@ -33,6 +72,8 @@ interface AggregatorState {
   selectSeat: (seatId: string) => void;
   pickBestSeats: () => void;
   exitSeatZoom: () => void;
+  toggleCompareSeat: (seatId: string) => void;
+  setHudHidden: (hidden: boolean) => void;
   toggleWatchlist: (occurrenceId: string) => void;
 }
 
@@ -62,7 +103,9 @@ function findActiveOffer(response: SearchResponse, occId: string | null, offerId
 }
 
 export const useAggregatorStore = create<AggregatorState>((set, get) => ({
-  themeMode: 'dark',
+  // Light editorial default matching gilbertanderson.com; user can toggle dark anytime.
+  themeMode: 'light',
+  surfaceStyle: detectInitialSurface(),
   query: DEFAULT_QUERY,
   viewMode: 'by_show',
   sortBy: 'best_seats',
@@ -72,9 +115,12 @@ export const useAggregatorStore = create<AggregatorState>((set, get) => ({
   activeOfferId: null,
   selectedSeatIds: [],
   zoomedSeatId: null,
-  watchlistIds: [],
+  compareSeatIds: [],
+  hudHidden: false,
+  watchlistIds: loadWatchlist(),
 
   setThemeMode: (themeMode) => set({ themeMode }),
+  setSurfaceStyle: (surfaceStyle) => set({ surfaceStyle }),
 
   updateQuery: (patch) => {
     const nextQuery = { ...get().query, ...patch };
@@ -82,7 +128,6 @@ export const useAggregatorStore = create<AggregatorState>((set, get) => ({
     const needsRefetch = refetchKeys.some((k) => k in patch);
     set({ query: nextQuery });
     if (needsRefetch) {
-      // Immediately recompute demo response so UI responds with zero lag, then try live API.
       set({ response: buildAustinDemoResponse(nextQuery) });
       void get().search();
     }
@@ -106,27 +151,36 @@ export const useAggregatorStore = create<AggregatorState>((set, get) => ({
       const data = (await res.json()) as SearchResponse;
       set({ response: data, loading: false });
     } catch {
-      // Static GitHub Pages or offline mode: fall back cleanly to Austin demo snapshot.
       set({ response: buildAustinDemoResponse(query), loading: false });
     }
   },
 
+  /** Opens the simple 2D seat map first (zoomedSeatId stays null until the user selects a seat). */
   openOccurrence: (occurrenceId, offerProviderId) => {
     const { response } = get();
     const found = findActiveOffer(response, occurrenceId, offerProviderId ?? null);
     if (!found) return;
-    const best = found.offer.seatSummary?.bestBlock;
     set({
       activeOccurrenceId: occurrenceId,
       activeOfferId: found.offer.providerId,
-      selectedSeatIds: best ? best.seatIds : [],
+      selectedSeatIds: [],
       zoomedSeatId: null,
+      compareSeatIds: [],
+      hudHidden: false,
     });
   },
 
-  closeOccurrence: () => set({ activeOccurrenceId: null, activeOfferId: null, selectedSeatIds: [], zoomedSeatId: null }),
+  closeOccurrence: () =>
+    set({
+      activeOccurrenceId: null,
+      activeOfferId: null,
+      selectedSeatIds: [],
+      zoomedSeatId: null,
+      compareSeatIds: [],
+      hudHidden: false,
+    }),
 
-  /** Selecting any open seat immediately picks a contiguous block and zooms straight into its 3D perspective. */
+  /** Selecting any open seat immediately switches into the 70/30 Split 3D Studio zoomed to that seat's view. */
   selectSeat: (seatId) => {
     const { response, activeOccurrenceId, activeOfferId, query } = get();
     const found = findActiveOffer(response, activeOccurrenceId, activeOfferId);
@@ -146,13 +200,21 @@ export const useAggregatorStore = create<AggregatorState>((set, get) => ({
     set({ selectedSeatIds: best.seatIds, zoomedSeatId: centerSeat });
   },
 
-  exitSeatZoom: () => set({ zoomedSeatId: null }),
+  exitSeatZoom: () => set({ zoomedSeatId: null, hudHidden: false }),
+
+  toggleCompareSeat: (seatId) => {
+    const cur = get().compareSeatIds;
+    if (cur.includes(seatId)) set({ compareSeatIds: cur.filter((id) => id !== seatId) });
+    else if (cur.length < 3) set({ compareSeatIds: [...cur, seatId] });
+  },
+
+  setHudHidden: (hudHidden) => set({ hudHidden }),
 
   toggleWatchlist: (occurrenceId) => {
     const cur = get().watchlistIds;
-    set({
-      watchlistIds: cur.includes(occurrenceId) ? cur.filter((id) => id !== occurrenceId) : [...cur, occurrenceId],
-    });
+    const next = cur.includes(occurrenceId) ? cur.filter((id) => id !== occurrenceId) : [...cur, occurrenceId];
+    saveWatchlist(next);
+    set({ watchlistIds: next });
   },
 }));
 
@@ -189,7 +251,6 @@ export function filterAndSortOccurrences(
     if (sortBy === 'soonest') return Date.parse(a.startsAtUtc) - Date.parse(b.startsAtUtc);
     if (sortBy === 'lowest_price') return (a.bestMinPrice ?? 9999) - (b.bestMinPrice ?? 9999);
     if (sortBy === 'closest') return a.venue.distanceMiles - b.venue.distanceMiles;
-    // best_seats: highest status, then highest seat-block score, then soonest
     const sw = statusWeight[b.bestStatus] - statusWeight[a.bestStatus];
     if (sw !== 0) return sw;
     const scoreA = Math.max(0, ...a.offers.map((o) => o.seatSummary?.bestBlock?.score ?? 0));

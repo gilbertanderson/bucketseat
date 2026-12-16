@@ -5,6 +5,7 @@ import { pickContiguousFromSeed } from '../../shared/scoring';
 import { DateHeatStrip } from '../components/DateHeatStrip';
 import { SeatMapPicker } from '../components/SeatMapPicker';
 import { SourceBar } from '../components/SourceBar';
+import { SplitSeatStudio } from '../components/SplitSeatStudio';
 
 const DEMO = buildAustinDemoResponse({ postalCode: '78724', partySize: 2 }, Date.parse('2026-12-14T21:30:00Z'));
 
@@ -28,12 +29,33 @@ export const SourceHealthAndDates: StoryObj = {
 };
 
 export const InteractiveSeatMapWith3DZoom: StoryObj = {
-  name: 'Interactive seat picker (select-to-zoom 3D)',
+  name: 'Interactive seat picker (2D -> 70/30 Split 3D Studio)',
   render: () => {
     const occ = DEMO.occurrences.find((o) => o.id === 'dune-thu-mueller-1900')!;
     const offer = occ.offers[0];
-    const [selected, setSelected] = useState<string[]>(offer.seatSummary?.bestBlock?.seatIds ?? []);
+    const [selected, setSelected] = useState<string[]>([]);
     const [zoomed, setZoomed] = useState<string | null>(null);
+    const [compare, setCompare] = useState<string[]>([]);
+    const [hudHidden, setHudHidden] = useState(false);
+
+    const handleSelectSeat = (seatId: string) => {
+      if (!offer.seatMap) return;
+      const block = pickContiguousFromSeed(offer.seatMap, seatId, 2);
+      if (!block.length) return;
+      setSelected(block);
+      setZoomed(block[Math.floor(block.length / 2)]);
+    };
+
+    const handlePickBest = () => {
+      const best = offer.seatSummary?.bestBlock;
+      if (!best) return;
+      setSelected(best.seatIds);
+      setZoomed(best.seatIds[Math.floor(best.seatIds.length / 2)]);
+    };
+
+    const handleToggleCompare = (seatId: string) => {
+      setCompare((cur) => (cur.includes(seatId) ? cur.filter((id) => id !== seatId) : cur.length < 3 ? [...cur, seatId] : cur));
+    };
 
     return (
       <div style={{ maxWidth: 960 }}>
@@ -43,22 +65,32 @@ export const InteractiveSeatMapWith3DZoom: StoryObj = {
           partySize={2}
           selectedSeatIds={selected}
           zoomedSeatId={zoomed}
-          onSelectSeat={(seatId) => {
-            if (!offer.seatMap) return;
-            const block = pickContiguousFromSeed(offer.seatMap, seatId, 2);
-            if (!block.length) return;
-            setSelected(block);
-            setZoomed(block[Math.floor(block.length / 2)]);
-          }}
-          onPickBest={() => {
-            const best = offer.seatSummary?.bestBlock;
-            if (!best) return;
-            setSelected(best.seatIds);
-            setZoomed(best.seatIds[Math.floor(best.seatIds.length / 2)]);
-          }}
+          compareSeatIds={compare}
+          onSelectSeat={handleSelectSeat}
+          onPickBest={handlePickBest}
           onExitZoom={() => setZoomed(null)}
-          onClose={() => setZoomed(null)}
+          onClose={() => {
+            setSelected([]);
+            setZoomed(null);
+          }}
         />
+        {zoomed && (
+          <SplitSeatStudio
+            occurrence={occ}
+            offer={offer}
+            partySize={2}
+            selectedSeatIds={selected}
+            zoomedSeatId={zoomed}
+            compareSeatIds={compare}
+            hudHidden={hudHidden}
+            onSelectSeat={handleSelectSeat}
+            onPickBest={handlePickBest}
+            onExitZoom={() => setZoomed(null)}
+            onCloseStudio={() => setZoomed(null)}
+            onToggleCompare={handleToggleCompare}
+            onToggleHudHidden={() => setHudHidden((h) => !h)}
+          />
+        )}
       </div>
     );
   },

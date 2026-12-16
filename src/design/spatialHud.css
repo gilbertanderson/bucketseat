@@ -1,0 +1,474 @@
+/*
+ * Meta Horizon OS Spatial HUD + Cupertino/One UI Soft Translucent & 70/30 Split-Screen 3D Studio styles.
+ * Follows official Meta Horizon OS guidelines:
+ *  - Soft spatial surfaces (avoiding glaring #FFFFFF and pure #000000 in XR/MR: #1C1F26 dark slate & #E6E9EF frosted light)
+ *  - Inter Normal/Medium/Bold optical sizing (>= 14px minimum in spatial panels)
+ *  - Luminous raycast/pinch hover & focus rings + bottom floating Horizon control dock with grab bar
+ * Layered strictly on design2code custom properties from src/design/theme.css.
+ */
+
+:root {
+  /* Horizon OS soft light glass (toned below pure white per Meta spatial color guidance) */
+  --hud-glass-bg: rgba(235, 238, 244, 0.78);
+  --hud-glass-strong: rgba(240, 242, 247, 0.88);
+  --hud-glass-border: rgba(255, 255, 255, 0.65);
+  --hud-glass-ring: rgba(24, 28, 36, 0.11);
+  --hud-glass-shadow: 0 12px 32px rgba(15, 23, 42, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+
+  /* Horizon OS smoked slate glass for 3D / WebXR / Mixed Reality HUD (#1C1F26 floor, never pure #000000) */
+  --hud-stage-glass: rgba(28, 31, 38, 0.82);
+  --hud-stage-glass-hover: rgba(40, 45, 56, 0.92);
+  --hud-stage-border: rgba(255, 255, 255, 0.15);
+  --hud-stage-ink: #eef1f6;
+  --hud-stage-muted: rgba(226, 232, 242, 0.78);
+  --hud-focus-halo: 0 0 0 2px rgba(108, 178, 255, 0.65);
+
+  --hud-backdrop-light:
+    radial-gradient(120% 80% at 14% 0%, rgba(11, 99, 206, 0.12) 0%, transparent 52%),
+    radial-gradient(90% 70% at 88% 8%, rgba(20, 108, 63, 0.08) 0%, transparent 48%),
+    linear-gradient(180deg, #e7ecf4 0%, #eff1f5 46%, #e8ebf1 100%);
+  --hud-backdrop-dark:
+    radial-gradient(115% 75% at 15% 0%, rgba(108, 178, 255, 0.18) 0%, transparent 54%),
+    radial-gradient(85% 65% at 88% 12%, rgba(126, 224, 166, 0.1) 0%, transparent 50%),
+    linear-gradient(180deg, #161922 0%, #1a1d26 50%, #141720 100%);
+}
+
+:root[data-theme='dark'] {
+  --hud-glass-bg: rgba(28, 31, 38, 0.78);
+  --hud-glass-strong: rgba(30, 34, 43, 0.88);
+  --hud-glass-border: rgba(255, 255, 255, 0.14);
+  --hud-glass-ring: rgba(255, 255, 255, 0.1);
+  --hud-glass-shadow: 0 14px 36px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+/* ==========================================================================
+   Meta Horizon OS + Soft Translucent Surface Mode (Mobile + Quest/XR + Toggle)
+   ========================================================================== */
+
+:root[data-surface='hud'] body {
+  background: var(--hud-backdrop-light);
+  background-attachment: fixed;
+}
+
+:root[data-surface='hud'][data-theme='dark'] body {
+  background: var(--hud-backdrop-dark);
+  background-attachment: fixed;
+}
+
+:root[data-surface='hud'] [data-testid='finder-view'] {
+  background: transparent;
+}
+
+:root[data-surface='hud'] .bs-topbar {
+  background: var(--hud-glass-strong) !important;
+  backdrop-filter: blur(26px) saturate(175%);
+  -webkit-backdrop-filter: blur(26px) saturate(175%);
+  border-bottom: 1px solid var(--hud-glass-ring) !important;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.08);
+}
+
+:root[data-surface='hud'] .bs-glass-panel,
+:root[data-surface='hud'] .MuiCard-root,
+:root[data-surface='hud'] .MuiDrawer-paper {
+  background: var(--hud-glass-bg) !important;
+  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  border: 1px solid var(--hud-glass-ring) !important;
+  border-radius: 24px !important;
+  box-shadow: var(--hud-glass-shadow) !important;
+}
+
+:root[data-surface='hud'] .MuiDrawer-paper {
+  border-radius: 26px 0 0 26px !important;
+}
+
+:root[data-surface='hud'] .bs-segmented {
+  background: var(--hud-glass-bg) !important;
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border-radius: 999px !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+:root[data-surface='hud'] .avail-body {
+  border-radius: 16px;
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+}
+
+:root[data-surface='hud'] .src-pill {
+  background: var(--hud-glass-strong);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+:root[data-surface='hud'] .src-pop {
+  background: var(--hud-glass-strong);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  border-radius: 20px;
+}
+
+:root[data-surface='hud'] .src-button {
+  border-radius: 999px;
+}
+
+/* ==========================================================================
+   70/30 Split-Screen 3D & Meta Horizon OS Spatial Studio
+   ========================================================================== */
+
+.bs-studio-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1250;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 392px;
+  width: 100vw;
+  height: 100dvh;
+  background: #14161e;
+  color: var(--color-text-primary);
+  overflow: hidden;
+}
+
+.bs-studio-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: #14161e;
+  overflow: hidden;
+}
+
+.bs-studio-dock {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--color-background-paper);
+  border-left: 1px solid var(--color-divider);
+  overflow: hidden;
+}
+
+:root[data-surface='hud'] .bs-studio-dock {
+  background: var(--hud-glass-strong);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border-left: 1px solid var(--hud-glass-ring);
+}
+
+.bs-studio-dock-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.bs-studio-dock-footer {
+  flex-shrink: 0;
+  padding: 12px 16px;
+  border-top: 1px solid var(--color-divider);
+  background: var(--color-background-default);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+:root[data-surface='hud'] .bs-studio-dock-footer {
+  background: var(--hud-glass-bg);
+  border-top-color: var(--hud-glass-ring);
+}
+
+.bs-sheet-handle {
+  display: none;
+}
+
+/* Meta Horizon OS Floating HUD Overlay over the 3D / XR Stage */
+.bs-hud-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 16px;
+  gap: 10px;
+  z-index: 6;
+}
+
+.bs-hud-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.bs-hud-card {
+  pointer-events: auto;
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 15px;
+  border-radius: 20px;
+  background: var(--hud-stage-glass);
+  backdrop-filter: blur(24px) saturate(175%);
+  -webkit-backdrop-filter: blur(24px) saturate(175%);
+  border: 1px solid var(--hud-stage-border);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  color: var(--hud-stage-ink);
+  max-width: min(460px, 100%);
+}
+
+/* Signature Meta Horizon OS centered bottom floating control dock */
+.bs-horizon-dock-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  pointer-events: none;
+}
+
+.bs-horizon-dock {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  max-width: 100%;
+  padding: 6px 8px;
+  border-radius: 999px;
+  background: var(--hud-stage-glass);
+  backdrop-filter: blur(26px) saturate(185%);
+  -webkit-backdrop-filter: blur(26px) saturate(185%);
+  border: 1px solid var(--hud-stage-border);
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  color: var(--hud-stage-ink);
+}
+
+.bs-horizon-divider {
+  width: 1px;
+  height: 22px;
+  background: rgba(255, 255, 255, 0.16);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+.bs-horizon-grab-bar {
+  width: 56px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(238, 241, 246, 0.38);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.bs-hud-pill-bar {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 5px;
+  border-radius: 999px;
+  background: var(--hud-stage-glass);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid var(--hud-stage-border);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  color: var(--hud-stage-ink);
+}
+
+.bs-hud-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--hud-stage-ink);
+  font: 600 13.5px/1 var(--font-family);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
+}
+
+.bs-hud-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.34);
+  box-shadow: var(--hud-focus-halo);
+}
+
+.bs-hud-btn:focus-visible {
+  outline: var(--focus-width) solid #6cb2ff;
+  outline-offset: 2px;
+}
+
+.bs-hud-btn:disabled {
+  opacity: 0.44;
+  cursor: not-allowed;
+}
+
+.bs-hud-btn-primary {
+  background: #2b82f6;
+  color: #f5f7fb;
+  border-color: rgba(158, 203, 255, 0.35);
+}
+
+.bs-hud-btn-primary:hover:not(:disabled) {
+  background: #4794ff;
+  border-color: rgba(200, 226, 255, 0.6);
+}
+
+.bs-hud-btn-mr {
+  background: rgba(126, 224, 166, 0.2);
+  border-color: rgba(126, 224, 166, 0.48);
+  color: #cef8df;
+}
+
+.bs-hud-btn-mr:hover:not(:disabled) {
+  background: rgba(126, 224, 166, 0.34);
+}
+
+.bs-hud-btn-active {
+  background: rgba(108, 178, 255, 0.28);
+  border-color: #6cb2ff;
+  color: #f5f7fb;
+}
+
+.bs-hud-title {
+  font: 700 14.5px/1.25 var(--font-display);
+  color: var(--hud-stage-ink);
+}
+
+.bs-hud-sub {
+  font: 400 13px/1.35 var(--font-family);
+  color: var(--hud-stage-muted);
+}
+
+.bs-hud-note {
+  pointer-events: auto;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(28, 31, 38, 0.72);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  font: 500 12px/1.3 var(--font-family);
+  color: var(--hud-stage-muted);
+}
+
+/* Override SourcePill colors when floating over the dark Horizon HUD (beats :root[data-surface='hud'] .src-pill) */
+:root .bs-hud-card .src-pill,
+:root[data-surface='hud'] .bs-hud-card .src-pill {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #eef1f6;
+}
+:root .bs-hud-card .src-fresh,
+:root[data-surface='hud'] .bs-hud-card .src-fresh {
+  color: rgba(230, 236, 248, 0.78);
+}
+:root .bs-hud-card .src-estimate,
+:root[data-surface='hud'] .bs-hud-card .src-estimate {
+  color: #9ecbff;
+  border-color: rgba(158, 203, 255, 0.52);
+}
+
+/* Mobile & narrow viewports: 54% top 3D stage + thumb-first Cupertino/One UI bottom sheet */
+@media (max-width: 899px) {
+  .bs-studio-backdrop {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .bs-studio-stage {
+    flex: 0 0 54dvh;
+    min-height: 295px;
+  }
+
+  .bs-studio-dock {
+    flex: 1 1 auto;
+    border-left: none;
+    border-top: 1px solid var(--hud-glass-ring);
+    border-radius: 26px 26px 0 0;
+    margin-top: -16px;
+    z-index: 8;
+    box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.35);
+  }
+
+  .bs-sheet-handle {
+    display: block;
+    width: 44px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--color-divider);
+    margin: 8px auto 2px;
+    flex-shrink: 0;
+  }
+
+  .bs-hud-overlay {
+    padding: 8px 10px 24px;
+    gap: 6px;
+  }
+
+  .bs-hud-card {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 7px 11px;
+    border-radius: 16px;
+    gap: 6px;
+  }
+
+  .bs-hud-sub {
+    display: none;
+  }
+
+  .bs-horizon-dock {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    justify-content: center;
+    scrollbar-width: none;
+    padding: 5px 6px;
+    gap: 5px;
+  }
+
+  .bs-hud-label-desktop,
+  .bs-horizon-divider,
+  .bs-hud-note {
+    display: none;
+  }
+
+  .bs-horizon-grab-bar {
+    width: 44px;
+    height: 3.5px;
+  }
+
+  .bs-hud-btn {
+    min-height: 34px;
+    padding: 0 10px;
+    font-size: 12px;
+    flex-shrink: 0;
+  }
+
+  .bs-studio-dock-scroll {
+    padding: 8px 10px 10px;
+  }
+
+  .bs-studio-dock-footer {
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bs-hud-btn {
+    transition: none;
+  }
+}
