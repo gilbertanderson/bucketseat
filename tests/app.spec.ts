@@ -102,6 +102,15 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     await page.getByTestId('pick-best-3d').click();
     await expect(page.getByTestId('split-3d-studio')).toBeVisible();
     await expect(page.getByTestId('cinema-3d-viewer')).toHaveAttribute('data-venue-template', 'arena');
+
+    // Full-scale 3D Concert Hall (ImmersiveVenue) opens from studio or card with real show details & booking CTA
+    await page.getByRole('button', { name: 'Full 3D Hall' }).click();
+    const venue = page.getByTestId('immersive-venue');
+    await expect(venue).toBeVisible();
+    await expect(venue.getByRole('heading', { name: 'Khruangbin' })).toBeVisible();
+    await expect(venue.getByRole('link', { name: /See tickets on SeatGeek/i })).toBeVisible();
+    await venue.getByTestId('immersive-back').click();
+    await expect(venue).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 

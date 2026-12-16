@@ -142,7 +142,7 @@ export default function HallView({ onOpenFinder }: Props) {
       <ShowUIButton />
       <CheckoutDialog />
       <HoverTip />
-      <footer>Fictional hall preview. Switch to Showtime Finder for live theater &amp; concert availability. <a href="https://github.com/gilbertanderson/sightline-xr">Source on GitHub</a></footer>
+      <footer>Fictional hall preview. Switch to Showtime Finder for live theater &amp; concert availability. <a href="https://github.com/gilbertanderson/bucketseat">Source on GitHub</a></footer>
     </div>
   );
 }

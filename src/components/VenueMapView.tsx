@@ -38,6 +38,7 @@ interface Props {
   onPickBest: () => void;
   onExitZoom: () => void;
   onToggleWatchlist: (occId: string) => void;
+  onOpenVenue3D?: (occ: AggregatedOccurrence) => void;
 }
 
 /**
@@ -60,6 +61,7 @@ export function VenueMapView({
   onPickBest,
   onExitZoom,
   onToggleWatchlist,
+  onOpenVenue3D,
 }: Props) {
   const venueGroups = useMemo(() => {
     const byVenue = new Map<string, AggregatedOccurrence[]>();
@@ -270,6 +272,7 @@ export function VenueMapView({
             onPickBest={onPickBest}
             onExitZoom={onExitZoom}
             onToggleWatchlist={onToggleWatchlist}
+            onOpenVenue3D={onOpenVenue3D}
           />
         </Box>
       )}

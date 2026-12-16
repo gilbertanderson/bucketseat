@@ -29,6 +29,7 @@ interface Props {
   onPickBest: () => void;
   onExitZoom: () => void;
   onToggleWatchlist: (occId: string) => void;
+  onOpenVenue3D?: (occ: AggregatedOccurrence) => void;
 }
 
 function formatTime(isoLocal: string): string {
@@ -79,6 +80,7 @@ export function OccurrenceCard({
   onPickBest,
   onExitZoom,
   onToggleWatchlist,
+  onOpenVenue3D,
 }: Props) {
   const first = occurrences[0];
   const isMovie = first.category === 'movie';
@@ -228,6 +230,17 @@ export function OccurrenceCard({
                               </Button>
                             ) : (
                               <SourceButton source={primaryOffer.source} action="View tickets on" />
+                            )}
+                            {onOpenVenue3D && (
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                data-testid={`explore-3d-venue-${occ.id}`}
+                                onClick={() => onOpenVenue3D(occ)}
+                                sx={{ borderColor: 'divider' }}
+                              >
+                                Explore 3D Hall
+                              </Button>
                             )}
                             <Button
                               size="small"

@@ -35,13 +35,14 @@ await desk.getByTestId('pin-compare-seat').click();
 await desk.waitForTimeout(2500);
 await desk.screenshot({ path: `${OUT_DIR}/03-desktop-split-3d-studio.jpg`, type: 'jpeg', quality: 88 });
 
-// 1d. Desktop 70/30 Split 3D Concert Arena (Khruangbin at Moody Center)
+// 1d. Desktop Full-Scale 3D Concert Hall (Khruangbin with live stage broadcast + SeatGeek CTA)
 await desk.getByTestId('studio-back-btn').click();
 await desk.getByRole('tab', { name: 'Concerts' }).click();
-await desk.getByRole('button', { name: 'Pick seats' }).first().click();
-await desk.getByTestId('pick-best-3d').click();
-await desk.getByTestId('cinema-3d-viewer').waitFor({ timeout: 15000 });
-await desk.waitForTimeout(2500);
+await desk.getByRole('button', { name: 'Explore 3D Hall' }).first().click();
+const venue = desk.getByTestId('immersive-venue');
+await venue.waitFor({ timeout: 20000 });
+await venue.getByRole('button', { name: 'Best available' }).click();
+await desk.waitForTimeout(3000);
 await desk.screenshot({ path: `${OUT_DIR}/04-desktop-concert-3d-arena.jpg`, type: 'jpeg', quality: 88 });
 await deskCtx.close();
 

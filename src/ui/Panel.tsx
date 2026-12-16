@@ -58,7 +58,7 @@ function SeatCard() {
         <div>
           <h3>{seatLabel(s)}</h3>
           <p className="meta">
-            <span className="dot" style={{ background: SEAT_COLORS[s.tier] }} /> {levelTier[s.tier]} · {s.level} · {formatPrice(ev.prices[s.tier])}
+            <span className="dot" style={{ background: SEAT_COLORS[s.tier] }} /> {levelTier[s.tier]} · {s.level} · {formatPrice(priceOf(s, ev))}
             {picked.length > 1 && view === 'map' && <> · {picked.length} seats together, {formatPrice(total)}</>}
           </p>
         </div>
@@ -107,8 +107,24 @@ function Cart() {
   const hold = useStore((s) => s.hold);
   const picked = useStore((s) => s.picked);
   const eventId = useStore((s) => s.eventId);
+  const external = useStore((s) => s.external);
   const ev = EVENT_BY_ID.get(eventId)!;
   const st = useStore.getState();
+  if (external) {
+    const total = picked.reduce((a, i) => a + priceOf(VENUE.seats[i], ev), 0);
+    return (
+      <section className="cart">
+        {picked.length > 0 && (
+          <p className="meta">
+            {picked.length} seat{picked.length > 1 ? 's' : ''} · about {formatPrice(total)} estimate. Live seats and final pricing are on {external.bookingLabel}.
+          </p>
+        )}
+        <a className="button primary wide" href={external.bookingUrl} target="_blank" rel="noopener noreferrer">
+          {picked.length ? `Book on ${external.bookingLabel} ↗` : `See tickets on ${external.bookingLabel} ↗`}
+        </a>
+      </section>
+    );
+  }
   if (hold) {
     const total = hold.seats.reduce((a, i) => a + priceOf(VENUE.seats[i], ev), 0);
     return (
@@ -138,27 +154,40 @@ export function Panel() {
   const groupSize = useStore((s) => s.groupSize);
   const notice = useStore((s) => s.notice);
   const hold = useStore((s) => s.hold);
+  const external = useStore((s) => s.external);
   const ev = EVENT_BY_ID.get(eventId)!;
   const st = useStore.getState();
+  const tierPrice = (t: keyof typeof ev.prices) => external?.prices[t] ?? ev.prices[t] ?? 0;
   return (
     <aside aria-label="Booking">
-      <div className="events" role="tablist" aria-label="Shows">
-        {EVENTS.map((e) => (
-          <button key={e.id} role="tab" aria-selected={e.id === eventId} onClick={() => st.setEvent(e.id)}>
-            <span className="ev-title">{e.title}</span>
-            <span className="ev-date">{e.date}</span>
-          </button>
-        ))}
-      </div>
+      {external ? (
+        <div className="show-head">
+          <h2>{external.title}</h2>
+          <p className="ev-date">{external.when} · {external.venueName}</p>
+        </div>
+      ) : (
+        <div className="events" role="tablist" aria-label="Shows">
+          {EVENTS.map((e) => (
+            <button key={e.id} role="tab" aria-selected={e.id === eventId} onClick={() => st.setEvent(e.id)}>
+              <span className="ev-title">{e.title}</span>
+              <span className="ev-date">{e.date}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="scroll">
-        <p className="ev-kind">{ev.kind} at {VENUE_NAME} · doors {ev.doors}</p>
+        <p className="ev-kind">
+          {external
+            ? `BucketSeat 3D ${VENUE.id === 'hall' ? 'concert hall' : VENUE.id === 'arena' ? 'arena' : 'stadium'} model. Section prices are estimates from ${external.bookingLabel}.`
+            : `${ev.kind} at ${VENUE_NAME} · doors ${ev.doors}`}
+        </p>
         <ul className="legend" aria-label="Seat colors">
           {VENUE.tiers.map((t) => (
-            <li key={t}><span className="dot" style={{ background: SEAT_COLORS[t] }} />{levelTier[t]} {formatPrice(ev.prices[t] ?? 0)}</li>
+            <li key={t}><span className="dot" style={{ background: SEAT_COLORS[t] }} />{levelTier[t]} {formatPrice(tierPrice(t))}</li>
           ))}
           <li><span className="dot" style={{ background: SEAT_COLORS.sold }} />Sold</li>
-          <li><span className="dot" style={{ background: SEAT_COLORS.held }} />On hold</li>
-          <li><span className="dot" style={{ background: SEAT_COLORS.owned }} />Yours</li>
+          {!external && <li><span className="dot" style={{ background: SEAT_COLORS.held }} />On hold</li>}
+          {!external && <li><span className="dot" style={{ background: SEAT_COLORS.owned }} />Yours</li>}
         </ul>
         <div className="group">
           <span>Group</span>
@@ -300,7 +329,7 @@ export function HoverTip() {
   return (
     <div className="tip" style={{ left: pos.x + 14, top: pos.y + 14 }} aria-hidden="true">
       <strong>{s.section} · Row {s.row} · Seat {s.number}</strong>
-      <span>{taken ? 'Sold' : `${formatPrice(ev.prices[s.tier])} · sightline ${sightOf(hover).score}`}</span>
+      <span>{taken ? 'Sold' : `${formatPrice(priceOf(s, ev))} · sightline ${sightOf(hover).score}`}</span>
     </div>
   );
 }

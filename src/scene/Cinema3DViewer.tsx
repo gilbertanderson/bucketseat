@@ -123,6 +123,14 @@ function FlatCameraRig({ grid, zoomedSeatId }: { grid: SeatMapGrid; zoomedSeatId
     [grid.rows],
   );
 
+  // Portrait phones see a narrow slice of the room, so widen the lens there.
+  const size = useThree((st) => st.size);
+  useEffect(() => {
+    const cam = camera as THREE.PerspectiveCamera;
+    cam.fov = size.width < size.height ? 72 : 54;
+    cam.updateProjectionMatrix();
+  }, [camera, size.width, size.height]);
+
   const goalPos = useRef(overviewPos.clone());
   const goalTarget = useRef(overviewTarget.clone());
   const activeTransition = useRef(false);
@@ -378,6 +386,69 @@ function VRRig({
   );
 }
 
+/** Animated widescreen sunset-dunes feature presentation on the cinema screen (zero external assets, pauses for reduced motion). */
+function FilmScreen({ width, height }: { width: number; height: number }) {
+  const reducedMotion = useMemo(
+    () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
+    [],
+  );
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: { uTime: { value: 1.8 } },
+        toneMapped: false,
+        vertexShader:
+          'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+        fragmentShader: `
+          varying vec2 vUv; uniform float uTime;
+          float dune(float x, float s, float a, float o){ return o + a*sin(x*s + uTime*0.05*s) + a*0.45*sin(x*s*2.3 - uTime*0.03); }
+          void main(){
+            vec2 uv = vUv;
+            vec3 sky = mix(vec3(0.98,0.55,0.25), vec3(0.18,0.12,0.32), smoothstep(0.35, 1.0, uv.y));
+            float sun = smoothstep(0.11, 0.095, distance(uv, vec2(0.62, 0.52 + 0.02*sin(uTime*0.1))));
+            sky += vec3(1.0,0.85,0.55) * sun + vec3(1.0,0.6,0.3) * 0.35 * smoothstep(0.45, 0.0, distance(uv, vec2(0.62,0.52)));
+            vec3 col = sky;
+            float d1 = dune(uv.x, 5.0, 0.04, 0.42);
+            float d2 = dune(uv.x + 0.3, 8.0, 0.035, 0.30);
+            float d3 = dune(uv.x + 0.7, 12.0, 0.03, 0.16);
+            col = mix(col, vec3(0.62,0.32,0.16), step(uv.y, d1));
+            col = mix(col, vec3(0.45,0.22,0.12), step(uv.y, d2));
+            col = mix(col, vec3(0.28,0.13,0.08), step(uv.y, d3));
+            float bars = step(0.06, uv.y) * step(uv.y, 0.94);
+            gl_FragColor = vec4(col * bars, 1.0);
+          }`,
+      }),
+    [],
+  );
+  useFrame((_, dt) => {
+    if (!reducedMotion) mat.uniforms.uTime.value += dt;
+  });
+  return (
+    <mesh position={[0, 0, 0.1]} material={mat}>
+      <planeGeometry args={[width, height]} />
+    </mesh>
+  );
+}
+
+/** Pleated red velvet proscenium curtain flanking cinema screens and concert hall stages. */
+function Curtain({ x, height, depth = 1.35 }: { x: number; height: number; depth?: number }) {
+  const folds = 7;
+  return (
+    <group position={[x, height / 2, 0]}>
+      {Array.from({ length: folds }, (_, i) => (
+        <mesh
+          key={i}
+          position={[0, 0, -depth / 2 + (i + 0.5) * (depth / folds)]}
+          rotation={[0, i % 2 ? 0.5 : -0.5, 0]}
+        >
+          <boxGeometry args={[0.12, height, depth / folds + 0.08]} />
+          <meshStandardMaterial color={i % 2 ? '#5c0f1c' : '#7a1626'} roughness={0.85} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
 function Auditorium({
   grid,
   selectedSeatIds,
@@ -454,93 +525,115 @@ function Auditorium({
   }, [grid.screenLabel, isArena, isHall]);
 
   const seats = useMemo(() => grid.cells.filter((c) => c.state !== 'aisle'), [grid.cells]);
+  const backZ = depth - 1;
+  const screenTarget = useMemo(() => new THREE.Object3D(), []);
+  const screenBounceColor = isArena ? '#7eb6ff' : isHall ? '#ffb866' : '#ff9d5c';
 
   return (
     <group>
-      <ambientLight intensity={isArena ? 0.48 : 0.44} />
-      <directionalLight position={[0, 12, 9]} intensity={0.58} />
-      <pointLight
-        position={[0, 4.6, 1.8]}
-        intensity={isArena ? 2.7 : 2.3}
-        distance={30}
-        color={isHall ? '#ffc266' : isArena ? '#80bfff' : '#7eb6ff'}
-      />
-      <pointLight position={[-width / 2 + 1.2, 4.4, depth * 0.45]} intensity={1.1} distance={18} color={isArena ? '#56b4e9' : '#e69f00'} />
-      <pointLight position={[width / 2 - 1.2, 4.4, depth * 0.45]} intensity={1.1} distance={18} color={isArena ? '#56b4e9' : '#e69f00'} />
+      {!isMR && <fog attach="fog" args={['#08080e', 18, 48]} />}
+      <ambientLight intensity={isArena ? 0.38 : 0.22} />
+      <hemisphereLight args={['#3a3552', '#0b0b12', 0.38]} />
+      <directionalLight position={[0, 12, 9]} intensity={0.42} />
 
-      {/* Floor & stepped risers (kept translucent/minimal in Mixed Reality passthrough so the real room shows through) */}
+      {/* Warm cinema/stage bounce light thrown back onto the seating rows */}
+      <primitive object={screenTarget} position={[0, 0.5, depth * 0.6]} />
+      <spotLight
+        position={[0, 3.6, 0.7]}
+        target={screenTarget}
+        angle={1.02}
+        penumbra={0.9}
+        intensity={isArena ? 55 : 62}
+        distance={depth + 10}
+        color={screenBounceColor}
+        decay={1.6}
+      />
+      <pointLight position={[0, 6.8, depth * 0.5]} intensity={5.5} distance={depth} color="#4d5d9c" />
+
+      {/* Floor & stepped risers (minimal/translucent in Mixed Reality passthrough so the real room surrounds the stage) */}
       {!isMR && (
         <mesh position={[0, -0.05, depth / 2 - 1]} receiveShadow>
           <boxGeometry args={[width + 1.4, 0.1, depth + 2.4]} />
-          <meshStandardMaterial color="#111018" roughness={0.92} />
+          <meshStandardMaterial color="#131118" roughness={0.95} />
         </mesh>
       )}
 
       {Array.from({ length: grid.rows }, (_, r) => {
         const z = FIRST_ROW_Z + r * ROW_SPACING;
-        const topY = r * ROW_RISE + 0.18;
+        const h = Math.max(0.18, r * ROW_RISE + 0.18);
         return (
           <group key={r}>
-            <mesh position={[0, (r * ROW_RISE) / 2, z]}>
-              <boxGeometry args={[width - 0.6, Math.max(0.18, topY), ROW_SPACING - 0.04]} />
+            <mesh position={[0, h / 2, z]}>
+              <boxGeometry args={[width - 0.6, h, ROW_SPACING - 0.04]} />
               <meshStandardMaterial
-                color={isArena ? '#181c2b' : '#1b1824'}
-                roughness={0.85}
+                color={isArena ? '#181c2b' : '#1d1a24'}
+                roughness={0.88}
                 transparent={isMR}
                 opacity={isMR ? 0.55 : 1}
               />
             </mesh>
-            {/* Illuminated aisle step strips */}
-            <mesh position={[0, topY + 0.01, z - ROW_SPACING * 0.46]}>
-              <boxGeometry args={[0.58, 0.03, 0.05]} />
-              <meshStandardMaterial
-                color={isArena ? '#6cb2ff' : '#e69f00'}
-                emissive={isArena ? '#6cb2ff' : '#e69f00'}
-                emissiveIntensity={0.85}
-              />
+            {/* Illuminated LED step lights along center & outer aisle edges */}
+            <mesh position={[0, h + 0.01, z - ROW_SPACING * 0.46]}>
+              <boxGeometry args={[0.56, 0.025, 0.05]} />
+              <meshBasicMaterial color={isArena ? '#6cb2ff' : '#ffb347'} toneMapped={false} />
             </mesh>
+            {[-1, 1].map((side) => (
+              <mesh key={side} position={[side * (width / 2 - 0.55), h + 0.01, z - ROW_SPACING / 2 + 0.06]}>
+                <boxGeometry args={[0.45, 0.02, 0.05]} />
+                <meshBasicMaterial color={isArena ? '#6cb2ff' : '#ffb347'} toneMapped={false} />
+              </mesh>
+            ))}
           </group>
         );
       })}
 
-      {/* Side walls & architectural fixtures (omitted in Mixed Reality passthrough so your room surrounds the stage) */}
+      {/* Side walls with acoustic panels, warm sconces, back wall, ceiling & projector port (omitted in Mixed Reality passthrough) */}
       {!isMR && (
         <>
-          <mesh position={[-width / 2, 4.8, depth / 2 - 1]}>
-            <boxGeometry args={[0.22, 10, depth + 2.4]} />
-            <meshStandardMaterial color={isHall ? '#1c1518' : isArena ? '#101420' : '#12101a'} roughness={0.95} />
+          {[-1, 1].map((side) => (
+            <group key={side} position={[side * (width / 2), 0, 0]}>
+              <mesh position={[0, 4.6, depth / 2 - 1]}>
+                <boxGeometry args={[0.22, 9.6, depth + 2.4]} />
+                <meshStandardMaterial color={isHall ? '#1a1417' : isArena ? '#101420' : '#120f17'} roughness={0.95} />
+              </mesh>
+              {Array.from({ length: Math.floor(depth / 2.6) }, (_, i) => (
+                <group key={i} position={[-side * 0.14, 0, 1.6 + i * 2.6]}>
+                  <mesh position={[0, 4.2, 0]}>
+                    <boxGeometry args={[0.08, 5.2, 2.2]} />
+                    <meshStandardMaterial
+                      color={isArena ? (i % 2 ? '#182033' : '#1e273e') : i % 2 ? '#241d2e' : '#2b2236'}
+                      roughness={1}
+                    />
+                  </mesh>
+                  <mesh position={[-side * 0.05, 2.5, 0]}>
+                    <boxGeometry args={[0.08, 0.44, 0.22]} />
+                    <meshBasicMaterial color={isArena ? '#8ec5ff' : '#ffcf8a'} toneMapped={false} />
+                  </mesh>
+                </group>
+              ))}
+            </group>
+          ))}
+          <pointLight position={[-width / 2 + 0.7, 2.6, depth * 0.38]} intensity={1.7} distance={7} color={isArena ? '#6cb2ff' : '#ffb070'} />
+          <pointLight position={[width / 2 - 0.7, 2.6, depth * 0.38]} intensity={1.7} distance={7} color={isArena ? '#6cb2ff' : '#ffb070'} />
+          {/* Back wall, ceiling & luminous cinema projector booth port */}
+          <mesh position={[0, 4.6, backZ + 1]}>
+            <boxGeometry args={[width + 1.4, 9.6, 0.2]} />
+            <meshStandardMaterial color="#0f0d14" roughness={0.95} />
           </mesh>
-          <mesh position={[width / 2, 4.8, depth / 2 - 1]}>
-            <boxGeometry args={[0.22, 10, depth + 2.4]} />
-            <meshStandardMaterial color={isHall ? '#1c1518' : isArena ? '#101420' : '#12101a'} roughness={0.95} />
+          <mesh position={[0, 9.3, depth / 2 - 1]}>
+            <boxGeometry args={[width + 1.4, 0.2, depth + 2.4]} />
+            <meshStandardMaterial color="#0b0a0f" roughness={0.95} />
           </mesh>
-          {[0.22, 0.52, 0.82].map((frac) => {
-            const sz = FIRST_ROW_Z + grid.rows * ROW_SPACING * frac;
-            return (
-              <group key={frac}>
-                <mesh position={[-width / 2 + 0.17, 3.7, sz]}>
-                  <boxGeometry args={[0.12, isHall ? 2.4 : 0.9, 0.18]} />
-                  <meshStandardMaterial
-                    color={isArena ? '#6cb2ff' : '#f5b841'}
-                    emissive={isArena ? '#3a86e8' : '#e69f00'}
-                    emissiveIntensity={0.85}
-                  />
-                </mesh>
-                <mesh position={[width / 2 - 0.17, 3.7, sz]}>
-                  <boxGeometry args={[0.12, isHall ? 2.4 : 0.9, 0.18]} />
-                  <meshStandardMaterial
-                    color={isArena ? '#6cb2ff' : '#f5b841'}
-                    emissive={isArena ? '#3a86e8' : '#e69f00'}
-                    emissiveIntensity={0.85}
-                  />
-                </mesh>
-              </group>
-            );
-          })}
+          {!isArena && (
+            <mesh position={[0, 6.8, backZ + 0.85]}>
+              <boxGeometry args={[0.52, 0.3, 0.1]} />
+              <meshBasicMaterial color="#fff2dc" toneMapped={false} />
+            </mesh>
+          )}
         </>
       )}
 
-      {/* Stage / Arena Rig / Cinema Proscenium */}
+      {/* Stage / Arena Rig / Cinema Proscenium with velvet curtains & animated feature screen */}
       {isArena ? (
         <group position={[0, 0.8, -0.8]}>
           {/* Concert arena stage deck */}
@@ -551,12 +644,12 @@ function Auditorium({
           {/* Neon stage edge */}
           <mesh position={[0, 0.78, 1.88]}>
             <boxGeometry args={[screenW, 0.06, 0.08]} />
-            <meshStandardMaterial color="#6cb2ff" emissive="#6cb2ff" emissiveIntensity={1.1} />
+            <meshBasicMaterial color="#6cb2ff" toneMapped={false} />
           </mesh>
           {/* Main concert LED backdrop */}
           <mesh position={[0, 3.4, -1.5]}>
             <planeGeometry args={[screenW * 0.92, screenH]} />
-            <meshStandardMaterial map={screenTex ?? undefined} color="#ffffff" emissive="#3c73ba" emissiveIntensity={0.5} />
+            <meshStandardMaterial map={screenTex ?? undefined} color="#ffffff" emissive="#3c73ba" emissiveIntensity={0.55} />
           </mesh>
           {/* Overhead lighting truss + luminous concert cans */}
           <mesh position={[0, 6.4, 0.6]}>
@@ -566,7 +659,7 @@ function Auditorium({
           {[-4.2, -2.1, 0, 2.1, 4.2].map((lx) => (
             <mesh key={lx} position={[lx, 6.18, 0.6]}>
               <boxGeometry args={[0.38, 0.16, 0.24]} />
-              <meshStandardMaterial color="#a6d4ff" emissive="#6cb2ff" emissiveIntensity={1.2} />
+              <meshBasicMaterial color="#b2d8ff" toneMapped={false} />
             </mesh>
           ))}
           {/* Suspended arena scoreboard ring overhead */}
@@ -577,56 +670,45 @@ function Auditorium({
         </group>
       ) : isHall ? (
         <group position={[0, 0.7, -0.5]}>
-          {/* Warm wood concert hall stage + golden footlights */}
+          {/* Warm wood concert hall stage + golden footlights + velvet stage curtains */}
           <mesh>
             <boxGeometry args={[screenW, 1.35, 3.4]} />
             <meshStandardMaterial color="#34231d" roughness={0.74} />
           </mesh>
           <mesh position={[0, 0.7, 1.66]}>
             <boxGeometry args={[screenW - 0.5, 0.05, 0.06]} />
-            <meshStandardMaterial color="#ffc266" emissive="#e69f00" emissiveIntensity={1.0} />
+            <meshBasicMaterial color="#ffc266" toneMapped={false} />
           </mesh>
-          {/* Proscenium arch & stage backdrop */}
           <mesh position={[0, 3.1, -1.35]}>
             <planeGeometry args={[screenW * 0.88, screenH]} />
-            <meshStandardMaterial map={screenTex ?? undefined} color="#ffffff" emissive="#8c582a" emissiveIntensity={0.42} />
+            <meshStandardMaterial map={screenTex ?? undefined} color="#ffffff" emissive="#8c582a" emissiveIntensity={0.45} />
           </mesh>
-          <mesh position={[-screenW / 2 - 0.18, 3.1, -0.8]}>
-            <boxGeometry args={[0.42, 6.2, 1.2]} />
-            <meshStandardMaterial color="#271b18" roughness={0.85} />
-          </mesh>
-          <mesh position={[screenW / 2 + 0.18, 3.1, -0.8]}>
-            <boxGeometry args={[0.42, 6.2, 1.2]} />
-            <meshStandardMaterial color="#271b18" roughness={0.85} />
-          </mesh>
+          <Curtain x={-screenW / 2 - 0.25} height={6.6} />
+          <Curtain x={screenW / 2 + 0.25} height={6.6} />
         </group>
       ) : (
         <group position={[0, 3.25, -0.5]}>
-          {/* Matte cinema proscenium frame + projection screen */}
+          {/* Matte cinema proscenium frame + animated widescreen sunset feature + pleated red velvet curtains */}
           <mesh>
-            <boxGeometry args={[screenW + 0.7, screenH + 0.7, 0.18]} />
-            <meshStandardMaterial color="#08070d" roughness={0.95} />
+            <boxGeometry args={[screenW + 0.55, screenH + 0.55, 0.16]} />
+            <meshStandardMaterial color="#06060a" roughness={0.95} />
           </mesh>
-          <mesh position={[0, 0, 0.11]}>
-            <planeGeometry args={[screenW, screenH]} />
-            <meshStandardMaterial
-              map={screenTex ?? undefined}
-              color="#ffffff"
-              emissive="#4c84cc"
-              emissiveIntensity={0.38}
-              roughness={0.38}
-            />
-          </mesh>
+          <FilmScreen width={screenW} height={screenH} />
+          <group position={[0, -3.25, 0.42]}>
+            <Curtain x={-screenW / 2 - 0.45} height={7.4} depth={1.05} />
+            <Curtain x={screenW / 2 + 0.45} height={7.4} depth={1.05} />
+          </group>
         </group>
       )}
 
-      {/* Interactive seat geometry */}
+      {/* Upholstered auditorium seats with reclined backrests & armrests */}
       {seats.map((cell) => {
         const [x, y, z] = seatWorldPos(cell, grid.cols);
         const isSel = selected.has(cell.id);
         const isComp = compared.has(cell.id);
         const color = seatColor(cell, isSel, isComp);
         const canClick = cell.state === 'open';
+        const emissive = isSel ? '#6cb2ff' : isComp ? '#146c3f' : '#000000';
         return (
           <group
             key={cell.id}
@@ -636,24 +718,30 @@ function Auditorium({
               if (canClick) onSelectSeat(cell.id);
             }}
           >
-            <mesh position={[0, 0.22, 0]}>
-              <boxGeometry args={[SEAT_W, 0.18, SEAT_D]} />
+            <mesh position={[0, 0.24, -0.02]}>
+              <boxGeometry args={[SEAT_W - 0.1, 0.16, SEAT_D - 0.06]} />
               <meshStandardMaterial
                 color={color}
-                emissive={isSel ? '#6cb2ff' : isComp ? '#146c3f' : '#000000'}
+                emissive={emissive}
                 emissiveIntensity={isSel ? 0.55 : isComp ? 0.35 : 0}
-                roughness={0.5}
+                roughness={0.7}
               />
             </mesh>
-            <mesh position={[0, 0.54, SEAT_D * 0.36]}>
-              <boxGeometry args={[SEAT_W, 0.54, 0.14]} />
+            <mesh position={[0, 0.6, SEAT_D * 0.38]} rotation={[-0.12, 0, 0]}>
+              <boxGeometry args={[SEAT_W - 0.1, 0.66, 0.16]} />
               <meshStandardMaterial
                 color={color}
-                emissive={isSel ? '#6cb2ff' : isComp ? '#146c3f' : '#000000'}
+                emissive={emissive}
                 emissiveIntensity={isSel ? 0.5 : isComp ? 0.3 : 0}
-                roughness={0.55}
+                roughness={0.7}
               />
             </mesh>
+            {[-1, 1].map((side) => (
+              <mesh key={side} position={[side * (SEAT_W / 2 - 0.02), 0.36, 0.02]}>
+                <boxGeometry args={[0.06, 0.1, SEAT_D - 0.04]} />
+                <meshStandardMaterial color="#17151d" roughness={0.62} />
+              </mesh>
+            ))}
           </group>
         );
       })}
