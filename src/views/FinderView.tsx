@@ -30,7 +30,7 @@ import {
   StarIcon,
   SunIcon,
 } from '../components/HorizonIcons';
-import { LiveUrlInspector } from '../components/LiveUrlInspector';
+import { consumeMcpLaunchParams, LiveUrlInspector } from '../components/LiveUrlInspector';
 import { OccurrenceCard } from '../components/OccurrenceCard';
 import { SourceBar } from '../components/SourceBar';
 import { SplitSeatStudio } from '../components/SplitSeatStudio';
@@ -86,7 +86,7 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
   const toggleWatchlist = useAggregatorStore((s) => s.toggleWatchlist);
 
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [mcpOpen, setMcpOpen] = useState(false);
+  const [mcpOpen, setMcpOpen] = useState(() => consumeMcpLaunchParams().hadLaunchParams);
   const [watchlistOpen, setWatchlistOpen] = useState(false);
   const [lastListMode, setLastListMode] = useState<'by_show' | 'by_venue'>('by_show');
   const [venueOpen, setVenueOpen] = useState(false);

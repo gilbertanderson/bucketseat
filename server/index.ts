@@ -159,10 +159,15 @@ app.get('/api/seatmap/:provider/:venueId/:sessionId', async (c) => {
 app.post('/api/mcp/inspect', async (c) => {
   const bridgeUrl = (process.env.MCP_BRIDGE_URL || 'http://127.0.0.1:8788').replace(/\/$/, '');
   const body = await c.req.json().catch(() => ({}));
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const auth = c.req.header('authorization');
+  const apiKey = c.req.header('x-api-key');
+  if (auth) headers.Authorization = auth;
+  if (apiKey) headers['X-API-Key'] = apiKey;
   try {
     const res = await fetch(`${bridgeUrl}/api/mcp/inspect`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(22_000),
     });
@@ -178,6 +183,23 @@ app.post('/api/mcp/inspect', async (c) => {
       },
       503,
     );
+  }
+});
+
+/** Forward read-only Chrome CDP ticketing tab discovery to bucketseat-mcp. */
+app.get('/api/mcp/tabs', async (c) => {
+  const bridgeUrl = (process.env.MCP_BRIDGE_URL || 'http://127.0.0.1:8788').replace(/\/$/, '');
+  const headers: Record<string, string> = {};
+  const auth = c.req.header('authorization');
+  const apiKey = c.req.header('x-api-key');
+  if (auth) headers.Authorization = auth;
+  if (apiKey) headers['X-API-Key'] = apiKey;
+  try {
+    const res = await fetch(`${bridgeUrl}/api/mcp/tabs`, { headers, signal: AbortSignal.timeout(5000) });
+    const data = await res.json();
+    return c.json(data, res.status as 200);
+  } catch {
+    return c.json({ outcome: 'degraded', tabs: [] }, 503);
   }
 });
 
