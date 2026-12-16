@@ -11,7 +11,7 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  "connect-src 'self' data: blob:",
+  "connect-src 'self' data: blob: http://127.0.0.1:* http://localhost:* https://*.trycloudflare.com",
   "media-src 'self' data: blob:",
   "worker-src 'self' blob:",
   "base-uri 'none'",

@@ -155,4 +155,52 @@ app.get('/api/seatmap/:provider/:venueId/:sessionId', async (c) => {
   }
 });
 
+/** Forward live ticketing URL inspection to the standalone Python bucketseat-mcp FastAPI bridge. */
+app.post('/api/mcp/inspect', async (c) => {
+  const bridgeUrl = (process.env.MCP_BRIDGE_URL || 'http://127.0.0.1:8788').replace(/\/$/, '');
+  const body = await c.req.json().catch(() => ({}));
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const auth = c.req.header('authorization');
+  const apiKey = c.req.header('x-api-key');
+  if (auth) headers.Authorization = auth;
+  if (apiKey) headers['X-API-Key'] = apiKey;
+  try {
+    const res = await fetch(`${bridgeUrl}/api/mcp/inspect`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(22_000),
+    });
+    const data = await res.json();
+    return c.json(data, res.status as 200);
+  } catch (err) {
+    return c.json(
+      {
+        outcome: 'degraded',
+        message:
+          `BucketSeat MCP bridge is not reachable at ${bridgeUrl}. ` +
+          `Start it with: bucketseat-mcp --transport bridge --port 8788 (${err instanceof Error ? err.message : 'offline'}).`,
+      },
+      503,
+    );
+  }
+});
+
+/** Forward read-only Chrome CDP ticketing tab discovery to bucketseat-mcp. */
+app.get('/api/mcp/tabs', async (c) => {
+  const bridgeUrl = (process.env.MCP_BRIDGE_URL || 'http://127.0.0.1:8788').replace(/\/$/, '');
+  const headers: Record<string, string> = {};
+  const auth = c.req.header('authorization');
+  const apiKey = c.req.header('x-api-key');
+  if (auth) headers.Authorization = auth;
+  if (apiKey) headers['X-API-Key'] = apiKey;
+  try {
+    const res = await fetch(`${bridgeUrl}/api/mcp/tabs`, { headers, signal: AbortSignal.timeout(5000) });
+    const data = await res.json();
+    return c.json(data, res.status as 200);
+  } catch {
+    return c.json({ outcome: 'degraded', tabs: [] }, 503);
+  }
+});
+
 export default app;

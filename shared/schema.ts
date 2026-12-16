@@ -10,9 +10,12 @@ export type VenueTemplate = 'cinema' | 'hall' | 'arena' | 'stadium';
 export type ProviderId =
   | 'alamo'
   | 'amc'
+  | 'atom'
+  | 'fandango'
   | 'cinemark'
   | 'seatgeek'
   | 'ticketmaster'
+  | 'stubhub'
   | 'tickets_dev'
   | 'movieglu'
   | 'gemini_search'
@@ -24,7 +27,7 @@ export type SourceTier = 'seat_map' | 'listing_inventory' | 'status_only' | 'met
 export type AvailabilityTier = 'seat_map' | 'listing_inventory' | 'status_only';
 export type AvailabilityStatus = 'plenty' | 'limited' | 'almost_gone' | 'sold_out' | 'unverified';
 export type PriceBasis = 'all_in' | 'face_value' | 'unknown';
-export type IntegrationTransport = 'mcp' | 'api' | 'search_grounding' | 'scrape' | 'demo';
+export type IntegrationTransport = 'mcp' | 'api' | 'playwright_session' | 'chrome_cdp' | 'search_grounding' | 'scrape' | 'demo';
 
 export interface SourceRef {
   providerId: ProviderId;

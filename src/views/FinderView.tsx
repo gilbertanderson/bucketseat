@@ -30,6 +30,7 @@ import {
   StarIcon,
   SunIcon,
 } from '../components/HorizonIcons';
+import { consumeMcpLaunchParams, LiveUrlInspector } from '../components/LiveUrlInspector';
 import { OccurrenceCard } from '../components/OccurrenceCard';
 import { SourceBar } from '../components/SourceBar';
 import { SplitSeatStudio } from '../components/SplitSeatStudio';
@@ -75,6 +76,7 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
   const setSortBy = useAggregatorStore((s) => s.setSortBy);
   const search = useAggregatorStore((s) => s.search);
   const openOccurrence = useAggregatorStore((s) => s.openOccurrence);
+  const injectLiveOccurrence = useAggregatorStore((s) => s.injectLiveOccurrence);
   const closeOccurrence = useAggregatorStore((s) => s.closeOccurrence);
   const selectSeat = useAggregatorStore((s) => s.selectSeat);
   const pickBestSeats = useAggregatorStore((s) => s.pickBestSeats);
@@ -84,6 +86,7 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
   const toggleWatchlist = useAggregatorStore((s) => s.toggleWatchlist);
 
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [mcpOpen, setMcpOpen] = useState(() => consumeMcpLaunchParams().hadLaunchParams);
   const [watchlistOpen, setWatchlistOpen] = useState(false);
   const [lastListMode, setLastListMode] = useState<'by_show' | 'by_venue'>('by_show');
   const [venueOpen, setVenueOpen] = useState(false);
@@ -342,25 +345,48 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
       </AppBar>
 
       <Container maxWidth="md" sx={{ pt: 2 }}>
-        {/* Compact category pills */}
-        <Box sx={{ display: 'flex', gap: 0.75, overflowX: 'auto', pb: 1.25, scrollbarWidth: 'none' }} role="tablist" aria-label="Event categories">
-          {CATEGORIES.map((c) => {
-            const active = query.category === c.value;
-            return (
-              <Chip
-                key={c.value}
-                role="tab"
-                aria-selected={active}
-                clickable
-                label={c.label}
-                color={active ? 'primary' : 'default'}
-                variant={active ? 'filled' : 'outlined'}
-                onClick={() => updateQuery({ category: c.value })}
-                sx={{ minHeight: 36, px: 0.75, fontWeight: 600, borderRadius: 99 }}
-              />
-            );
-          })}
+        {/* Compact category pills + Live URL (MCP) inspector toggle */}
+        <Box
+          sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, pb: 1.25, flexWrap: 'wrap' }}
+        >
+          <Box sx={{ display: 'flex', gap: 0.75, overflowX: 'auto', scrollbarWidth: 'none' }} role="tablist" aria-label="Event categories">
+            {CATEGORIES.map((c) => {
+              const active = query.category === c.value;
+              return (
+                <Chip
+                  key={c.value}
+                  role="tab"
+                  aria-selected={active}
+                  clickable
+                  label={c.label}
+                  color={active ? 'primary' : 'default'}
+                  variant={active ? 'filled' : 'outlined'}
+                  onClick={() => updateQuery({ category: c.value })}
+                  sx={{ minHeight: 36, px: 0.75, fontWeight: 600, borderRadius: 99 }}
+                />
+              );
+            })}
+          </Box>
+          <Chip
+            clickable
+            label="Live URL (MCP)"
+            color={mcpOpen ? 'primary' : 'default'}
+            variant={mcpOpen ? 'filled' : 'outlined'}
+            data-testid="toggle-mcp-inspector"
+            aria-expanded={mcpOpen}
+            onClick={() => setMcpOpen((v) => !v)}
+            sx={{ minHeight: 36, px: 0.75, fontWeight: 600, borderRadius: 99, fontFamily: 'var(--font-mono)', fontSize: 12 }}
+          />
         </Box>
+
+        <Collapse in={mcpOpen} unmountOnExit>
+          <LiveUrlInspector
+            partySize={query.partySize}
+            onLoadedOccurrence={(occ) => {
+              injectLiveOccurrence(occ, true);
+            }}
+          />
+        </Collapse>
 
         {/* Single-row search + collapsible filter summary bar (keeps result cards above the fold on mobile) */}
         <Paper variant="outlined" className="bs-glass-panel" sx={{ p: 1.25, mb: 1.75, borderRadius: 3 }}>
