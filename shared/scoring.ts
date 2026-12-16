@@ -36,6 +36,66 @@ export function scoreSeatCell(cell: SeatCell, rows: number, cols: number): { sco
   };
 }
 
+export interface OpticalMetrics {
+  /** Horizontal viewing angle subtended by the cinema screen or stage (THX/SMPTE cinema target: 36-48 deg). */
+  screenFovDeg: number;
+  /** Upward (+) or downward (-) head/eye pitch to screen center in degrees. */
+  neckPitchDeg: number;
+  /** Horizontal off-center viewing angle in degrees (0 deg = dead center). */
+  offAxisDeg: number;
+  /** Viewing distance from seated eye to screen/stage center in feet. */
+  distanceFt: number;
+  thxBand: 'Optimal' | 'Good' | 'Close' | 'Angled';
+}
+
+/**
+ * Compute physical viewing geometry (FOV, neck tilt, off-axis angle, viewing distance)
+ * using the exact auditorium dimensions shared with the 3D WebXR viewer.
+ */
+export function computeOpticalMetrics(
+  cell: SeatCell,
+  rows: number,
+  cols: number,
+  venueTemplate: SeatMapGrid['venueTemplate'] = 'cinema',
+): OpticalMetrics {
+  const colSpacing = 0.88;
+  const rowSpacing = 1.18;
+  const rowRise = 0.36;
+  const firstRowZ = 4.6;
+  const eyeOffsetY = 1.12;
+
+  const x = (cell.colIndex - (cols - 1) / 2) * colSpacing;
+  const y = 0.35 + cell.rowIndex * rowRise + eyeOffsetY;
+  const z = firstRowZ + cell.rowIndex * rowSpacing;
+
+  const width = Math.max(11.6, cols * colSpacing + 2.8);
+  const screenW = Math.min(width - 1.6, venueTemplate === 'arena' ? 12.2 : venueTemplate === 'hall' ? 11.2 : 10.8);
+  const screenY = venueTemplate === 'arena' ? 3.6 : venueTemplate === 'hall' ? 2.8 : 3.25;
+  const screenZ = -0.5;
+
+  const dz = Math.max(1.2, z - screenZ);
+  const dx = Math.abs(x);
+  const dy = screenY - y;
+  const distM = Math.hypot(dx, dy, dz);
+
+  // Horizontal FOV subtended by left and right screen edges from (x, z)
+  const leftAngle = Math.atan2(-screenW / 2 - x, dz);
+  const rightAngle = Math.atan2(screenW / 2 - x, dz);
+  const screenFovDeg = Math.round(Math.abs(rightAngle - leftAngle) * (180 / Math.PI));
+
+  const neckPitchDeg = Math.round(Math.atan2(dy, Math.hypot(dx, dz)) * (180 / Math.PI));
+  const offAxisDeg = Math.round(Math.atan2(dx, dz) * (180 / Math.PI));
+  const distanceFt = Math.max(8, Math.round(distM * 3.28084));
+
+  const rowRatio = rows <= 1 ? 0.5 : cell.rowIndex / (rows - 1);
+  let thxBand: OpticalMetrics['thxBand'] = 'Good';
+  if (rowRatio < 0.22 || neckPitchDeg >= 16) thxBand = 'Close';
+  else if (offAxisDeg >= 24) thxBand = 'Angled';
+  else if (screenFovDeg >= 34 && screenFovDeg <= 56 && neckPitchDeg <= 10 && offAxisDeg <= 15) thxBand = 'Optimal';
+
+  return { screenFovDeg, neckPitchDeg, offAxisDeg, distanceFt, thxBand };
+}
+
 /**
  * Analyze a 2D seat map for total/open seats, contiguous blocks for `partySize`,
  * front-row/edge quality warnings, and the best available contiguous block.

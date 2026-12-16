@@ -152,3 +152,13 @@ export function ArrowLeftIcon({ size = 15, ...rest }: IconProps) {
     </svg>
   );
 }
+
+export function CubeScaleIcon({ size = 15, ...rest }: IconProps) {
+  return (
+    <svg {...base(size)} {...rest}>
+      <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+      <polyline points="4 7.5 12 12 20 7.5" />
+      <line x1="12" y1="12" x2="12" y2="21" />
+    </svg>
+  );
+}

@@ -3,6 +3,8 @@ name: Test and deploy
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -11,7 +13,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'pages' }}
   cancel-in-progress: true
 
 jobs:
@@ -25,10 +27,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run design2code:check
+      - run: npm run typecheck
       - run: npm test
       - run: npm run build
       - run: npm run build-storybook && cp -r storybook-static dist/storybook
-      - name: Run Playwright E2E tests and capture Projects-card screenshot
+      - name: Run Playwright E2E, guardrails & Projects-card screenshot
         run: |
           npx playwright install --with-deps chromium
           npm run test:e2e
@@ -36,10 +39,12 @@ jobs:
           sleep 3
           node scripts/screenshot.mjs
       - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
         with:
           path: dist
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

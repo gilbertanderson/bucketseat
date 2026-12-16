@@ -138,6 +138,11 @@ export const useAggregatorStore = create<AggregatorState>((set, get) => ({
 
   search: async () => {
     const { query } = get();
+    const apiBase = (import.meta.env.VITE_API_BASE as string | undefined) ?? (import.meta.env.DEV ? '' : null);
+    if (apiBase === null) {
+      set({ response: buildAustinDemoResponse(query), loading: false });
+      return;
+    }
     set({ loading: true });
     try {
       const params = new URLSearchParams({
@@ -146,7 +151,7 @@ export const useAggregatorStore = create<AggregatorState>((set, get) => ({
         category: query.category,
         partySize: String(query.partySize),
       });
-      const res = await fetch(`/api/search?${params.toString()}`, { signal: AbortSignal.timeout(3500) });
+      const res = await fetch(`${apiBase}/api/search?${params.toString()}`, { signal: AbortSignal.timeout(3500) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as SearchResponse;
       set({ response: data, loading: false });
@@ -180,15 +185,14 @@ export const useAggregatorStore = create<AggregatorState>((set, get) => ({
       hudHidden: false,
     }),
 
-  /** Selecting any open seat immediately switches into the 70/30 Split 3D Studio zoomed to that seat's view. */
+  /** Selecting any open seat immediately switches into the 70/30 Split 3D Studio zoomed directly to that seat's view. */
   selectSeat: (seatId) => {
     const { response, activeOccurrenceId, activeOfferId, query } = get();
     const found = findActiveOffer(response, activeOccurrenceId, activeOfferId);
     if (!found?.offer.seatMap) return;
     const picked = pickContiguousFromSeed(found.offer.seatMap, seatId, query.partySize);
     if (!picked.length) return;
-    const centerSeat = picked[Math.floor(picked.length / 2)];
-    set({ selectedSeatIds: picked, zoomedSeatId: centerSeat });
+    set({ selectedSeatIds: picked, zoomedSeatId: seatId });
   },
 
   pickBestSeats: () => {

@@ -80,7 +80,7 @@ describe('cross-source deduplication & store select-to-zoom', () => {
 
     const after = useAggregatorStore.getState();
     expect(after.selectedSeatIds.length).toBeGreaterThanOrEqual(1);
-    expect(after.zoomedSeatId).not.toBeNull();
+    expect(after.zoomedSeatId).toBe(openSeat.id);
     after.exitSeatZoom();
     expect(useAggregatorStore.getState().zoomedSeatId).toBeNull();
   });
