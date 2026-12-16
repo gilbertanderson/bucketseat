@@ -1,11 +1,15 @@
+import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
 import Typography from '@mui/material/Typography';
-import { lazy, Suspense, useEffect, useMemo } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { scoreSeatCell } from '../../shared/scoring';
 import type { AggregatedOccurrence, ProviderOffer } from '../data/sources';
-import { SourceButton } from './AvailabilityChip';
 import { ArrowLeftIcon } from './HorizonIcons';
 import { SeatGrid2D } from './SeatGrid2D';
 import { SourcePill } from './SourcePill';
@@ -92,6 +96,53 @@ export function SplitSeatStudio({
     [grid, activeSeat],
   );
 
+  const [handoffOpen, setHandoffOpen] = useState(false);
+  const [handoffLoading, setHandoffLoading] = useState(false);
+  const [handoffResult, setHandoffResult] = useState<{
+    url: string;
+    isFallback: boolean;
+    message: string;
+  } | null>(null);
+
+  const openBookingHandoff = async () => {
+    setHandoffOpen(true);
+    setHandoffLoading(true);
+    const startTime = occurrence.startsAtLocal.split('T')[1]?.slice(0, 5) || '';
+    try {
+      const apiBase = (import.meta.env.VITE_API_BASE as string | undefined) ?? (import.meta.env.DEV ? '' : '');
+      const res = await fetch(`${apiBase}/api/checkout-link`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cinemaId: occurrence.venue.id,
+          cinemaName: occurrence.venue.name,
+          filmId: occurrence.id,
+          filmTitle: occurrence.title,
+          date: occurrence.dateKey,
+          time: startTime,
+          seats: selectedSeatIds,
+          bookingUrl: offer.bookingUrl,
+          postalCode: occurrence.venue.postalCode,
+        }),
+        signal: AbortSignal.timeout(3500),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { url: string; isFallback: boolean; message: string };
+      setHandoffResult(data);
+    } catch {
+      setHandoffResult({
+        url: offer.bookingUrl,
+        isFallback: offer.source.transport === 'demo',
+        message:
+          offer.source.transport === 'demo'
+            ? 'Sample checkout handoff (no live API key configured). Opens the theater booking page.'
+            : `Proceed to ${offer.source.fullName} to complete seat reservation.`,
+      });
+    } finally {
+      setHandoffLoading(false);
+    }
+  };
+
   if (!grid || !summary) return null;
 
   const timeLabel = new Date(occurrence.startsAtLocal).toLocaleTimeString('en-US', {
@@ -120,6 +171,7 @@ export function SplitSeatStudio({
             grid={grid}
             venueName={occurrence.venue.name}
             showTitle={occurrence.title}
+            formatTags={occurrence.formatTags}
             selectedSeatIds={selectedSeatIds}
             zoomedSeatId={zoomedSeatId}
             compareSeatIds={compareSeatIds}
@@ -244,9 +296,70 @@ export function SplitSeatStudio({
               </Typography>
             )}
           </Box>
-          <SourceButton source={offer.source} action={`Book ${selectedSeatIds.join(', ')} on`} />
+          <Button
+            fullWidth
+            variant="contained"
+            onClick={openBookingHandoff}
+            data-testid="booking-handoff-btn"
+            sx={{ minHeight: 42, borderRadius: 99, fontWeight: 700 }}
+          >
+            Book {selectedSeatIds.join(', ')} · {offer.source.label}
+          </Button>
         </div>
       </aside>
+
+      <Dialog
+        open={handoffOpen}
+        onClose={() => setHandoffOpen(false)}
+        maxWidth="xs"
+        fullWidth
+        aria-labelledby="booking-handoff-title"
+      >
+        <DialogTitle id="booking-handoff-title" sx={{ fontFamily: 'var(--font-display)', fontWeight: 700 }}>
+          Ticketing Handoff
+        </DialogTitle>
+        <DialogContent dividers>
+          <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+            {occurrence.title}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            {occurrence.venue.name} · {timeLabel}
+          </Typography>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
+            <Typography variant="body2">
+              <strong>Seats:</strong> {selectedSeatIds.join(', ')}
+            </Typography>
+            {activeScore && (
+              <Chip size="small" label={`Sightline ${activeScore.score}/100`} color="primary" variant="outlined" />
+            )}
+          </Box>
+          {handoffLoading ? (
+            <Typography variant="body2" color="text.secondary">
+              Generating verified checkout link…
+            </Typography>
+          ) : handoffResult ? (
+            <Alert severity={handoffResult.isFallback ? 'info' : 'success'} sx={{ mt: 1 }}>
+              {handoffResult.message}
+            </Alert>
+          ) : null}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2 }}>
+          <Button onClick={() => setHandoffOpen(false)} color="inherit">
+            Cancel
+          </Button>
+          <Button
+            component="a"
+            href={handoffResult?.url || offer.bookingUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            variant="contained"
+            disabled={handoffLoading}
+            data-testid="proceed-checkout-link"
+          >
+            Proceed to Checkout
+          </Button>
+        </DialogActions>
+      </Dialog>
     </div>
   );
 }

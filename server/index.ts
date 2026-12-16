@@ -6,6 +6,7 @@ import type { Category, ProviderHealth, SearchResponse } from '../shared/schema'
 import { fetchAlamoMarket, fetchAlamoSeatMap } from './adapters/alamo';
 import { fetchAmcSeatMap } from './adapters/amc';
 import { fetchGeminiSearchGrounding } from './adapters/geminiSearch';
+import { fetchMovieGluPurchaseLink, fetchMovieGluShowtimes, readMovieGluConfig } from './adapters/movieglu';
 import { fetchSeatGeek } from './adapters/seatgeek';
 import { fetchTicketmaster } from './adapters/ticketmaster';
 import { TTL, TtlCache } from './cache';
@@ -25,6 +26,7 @@ app.get('/api/health', (c) => {
     priority: ['mcp', 'api', 'search_grounding', 'scrape'],
     configuredProviders: {
       alamoLive: process.env.ENABLE_LIVE_ALAMO === '1',
+      movieglu: Boolean(readMovieGluConfig()),
       seatgeek: Boolean(process.env.SEATGEEK_CLIENT_ID),
       ticketmaster: Boolean(process.env.TICKETMASTER_API_KEY),
       amc: Boolean(process.env.AMC_VENDOR_KEY),
@@ -44,8 +46,10 @@ app.get('/api/search', async (c) => {
   if (cached) return c.json(cached);
 
   const alamoLive = process.env.ENABLE_LIVE_ALAMO === '1';
+  const movieGluLive = Boolean(readMovieGluConfig());
   const hasLiveKeys = Boolean(
     alamoLive ||
+      movieGluLive ||
       process.env.SEATGEEK_CLIENT_ID ||
       process.env.TICKETMASTER_API_KEY ||
       process.env.GEMINI_API_KEY,
@@ -85,7 +89,12 @@ app.get('/api/search', async (c) => {
   };
 
   // Run Tier-1 ticketing/cinema APIs and Tier-2 Gemini + Google Search Grounding gap-filler in parallel.
-  const [sg, tm, alamo, gemini] = await Promise.all([
+  const [movieglu, sg, tm, alamo, gemini] = await Promise.all([
+    movieGluLive && category !== 'concert' && category !== 'live_theater'
+      ? runGuarded('movieglu', 'MovieGlu', 'MovieGlu Live Showtimes', 'api', () =>
+          fetchMovieGluShowtimes({ postalCode, radiusMiles, partySize }),
+        )
+      : Promise.resolve(null),
     runGuarded('seatgeek', 'SeatGeek', 'SeatGeek', 'api', () =>
       fetchSeatGeek({ postalCode, radiusMiles, category, partySize }, process.env.SEATGEEK_CLIENT_ID),
     ),
@@ -101,7 +110,7 @@ app.get('/api/search', async (c) => {
   ]);
 
   // Tier-1 sources come first so dedupeOccurrences always preserves live seat maps & listings while Gemini fills gaps.
-  const liveItems = [...alamo.items, ...sg.items, ...tm.items, ...gemini.items];
+  const liveItems = [...(movieglu?.items ?? []), ...alamo.items, ...sg.items, ...tm.items, ...gemini.items];
   const hasLiveMovies = liveItems.some((i) => i.category === 'movie');
   const fallbackCinema =
     !hasLiveMovies && category !== 'concert' && category !== 'live_theater'
@@ -115,11 +124,12 @@ app.get('/api/search', async (c) => {
     mode: liveItems.length > 0 && fallbackCinema.length > 0 ? 'hybrid' : liveItems.length > 0 ? 'live' : 'demo',
     generatedAt: new Date().toISOString(),
     providers: [
+      ...(movieglu ? [movieglu.health] : []),
       alamo.health,
       sg.health,
       tm.health,
       gemini.health,
-      ...demo.providers.filter((p) => !['alamo', 'seatgeek', 'ticketmaster', 'gemini_search'].includes(p.providerId)),
+      ...demo.providers.filter((p) => !['movieglu', 'alamo', 'seatgeek', 'ticketmaster', 'gemini_search'].includes(p.providerId)),
     ],
     days: rollupByDay(merged),
     occurrences: merged,
@@ -127,6 +137,62 @@ app.get('/api/search', async (c) => {
 
   cache.set(cacheKey, response, TTL.DISCOVERY_MS);
   return c.json(response);
+});
+
+/** Live MovieGlu cinema showtimes endpoint with Reston/Loudoun fallback when MOVIEGLU_API_KEY is missing or errors. */
+app.get('/api/showtimes', async (c) => {
+  const postalCode = (c.req.query('postalCode') || '20190').trim();
+  const radiusMiles = Math.max(1, Math.min(75, Number(c.req.query('radiusMiles') || 15)));
+  const partySize = Math.max(1, Math.min(8, Number(c.req.query('partySize') || 2)));
+  const dateKey = c.req.query('date') || undefined;
+  const latParam = c.req.query('lat');
+  const lngParam = c.req.query('lng');
+  const lat = latParam !== undefined ? Number(latParam) : undefined;
+  const lng = lngParam !== undefined ? Number(lngParam) : undefined;
+
+  const result = await fetchMovieGluShowtimes({
+    postalCode,
+    radiusMiles,
+    partySize,
+    dateKey,
+    lat: Number.isFinite(lat) ? lat : undefined,
+    lng: Number.isFinite(lng) ? lng : undefined,
+  });
+
+  const response: SearchResponse & { meta: { isFallback: boolean; reason?: string; searchedPostalCode: string } } = {
+    query: { postalCode, radiusMiles, category: 'movie', partySize },
+    mode: result.isFallback ? 'demo' : 'live',
+    generatedAt: new Date().toISOString(),
+    providers: [result.health],
+    days: rollupByDay(result.items),
+    occurrences: result.items,
+    meta: {
+      isFallback: result.isFallback,
+      reason: result.fallbackReason,
+      searchedPostalCode: postalCode,
+    },
+  };
+
+  return c.json(response);
+});
+
+/** MovieGlu purchaseConfirmation deep-link endpoint (GET or POST). */
+app.all('/api/checkout-link', async (c) => {
+  const body = (c.req.method === 'POST' ? await c.req.json().catch(() => ({})) : {}) as Record<string, unknown>;
+  const str = (q: string | undefined, b: unknown, fallback = '') =>
+    (q || (typeof b === 'string' ? b : '') || fallback).toString();
+  const result = await fetchMovieGluPurchaseLink({
+    cinemaId: str(c.req.query('cinemaId'), body.cinemaId),
+    cinemaName: str(c.req.query('cinemaName'), body.cinemaName),
+    filmId: str(c.req.query('filmId'), body.filmId),
+    filmTitle: str(c.req.query('filmTitle'), body.filmTitle),
+    date: str(c.req.query('date'), body.date),
+    time: str(c.req.query('time'), body.time),
+    seats: Array.isArray(body.seats) ? body.seats.filter((x): x is string => typeof x === 'string') : undefined,
+    bookingUrl: str(c.req.query('bookingUrl'), body.bookingUrl),
+    postalCode: str(c.req.query('postalCode'), body.postalCode, '20190'),
+  });
+  return c.json(result);
 });
 
 /** On-demand Tier-1 seat-map hydration for Alamo or AMC performances with 90s TTL cache. */

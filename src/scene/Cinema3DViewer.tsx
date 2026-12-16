@@ -3,8 +3,15 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { createXRStore, useXR, useXRInputSourceState, XR, XROrigin } from '@react-three/xr';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { computeOpticalMetrics, scoreSeatCell } from '../../shared/scoring';
+import { scoreSeatCell } from '../../shared/scoring';
 import type { SeatCell, SeatMapGrid, SourceRef } from '../../shared/schema';
+import {
+  computeAuditoriumDimensions,
+  computePresetOpticalMetrics,
+  resolveAuditoriumPreset,
+  seatWorldPosition,
+  type AuditoriumPreset,
+} from '../three/AuditoriumBuilder';
 import {
   CubeScaleIcon,
   EyeIcon,
@@ -62,6 +69,7 @@ export interface Cinema3DViewerProps {
   grid: SeatMapGrid;
   venueName: string;
   showTitle: string;
+  formatTags?: string[];
   selectedSeatIds: string[];
   zoomedSeatId: string | null;
   compareSeatIds?: string[];
@@ -72,21 +80,6 @@ export interface Cinema3DViewerProps {
   onExitZoom: () => void;
   onToggleCompare?: (seatId: string) => void;
   onToggleHudHidden?: () => void;
-}
-
-const SEAT_W = 0.72;
-const SEAT_D = 0.62;
-const COL_SPACING = 0.88;
-const ROW_SPACING = 1.18;
-const ROW_RISE = 0.36;
-const FIRST_ROW_Z = 4.6;
-const EYE_OFFSET_Y = 1.12;
-
-function seatWorldPos(cell: SeatCell, cols: number): [number, number, number] {
-  const x = (cell.colIndex - (cols - 1) / 2) * COL_SPACING;
-  const y = 0.35 + cell.rowIndex * ROW_RISE;
-  const z = FIRST_ROW_Z + cell.rowIndex * ROW_SPACING;
-  return [x, y, z];
 }
 
 function seatColor(cell: SeatCell, isSelected: boolean, isCompared: boolean): string {
@@ -106,10 +99,12 @@ function targetForTemplate(template: SeatMapGrid['venueTemplate']): THREE.Vector
 
 function FlatCameraRig({
   grid,
+  preset,
   zoomedSeatId,
   dollhouseMode,
 }: {
   grid: SeatMapGrid;
+  preset: AuditoriumPreset;
   zoomedSeatId: string | null;
   dollhouseMode: boolean;
 }) {
@@ -124,20 +119,20 @@ function FlatCameraRig({
 
   const screenTarget = useMemo(() => targetForTemplate(grid.venueTemplate), [grid.venueTemplate]);
   const overviewPos = useMemo(
-    () => new THREE.Vector3(0, 6.4 + grid.rows * 0.46, FIRST_ROW_Z + grid.rows * ROW_SPACING + 4.8),
-    [grid.rows],
+    () => new THREE.Vector3(0, 6.4 + grid.rows * 0.46, preset.firstRowZ + grid.rows * preset.rowSpacing + 4.8),
+    [grid.rows, preset.firstRowZ, preset.rowSpacing],
   );
   const overviewTarget = useMemo(
-    () => new THREE.Vector3(0, 1.6 + grid.rows * 0.12, FIRST_ROW_Z + grid.rows * ROW_SPACING * 0.35),
-    [grid.rows],
+    () => new THREE.Vector3(0, 1.6 + grid.rows * 0.12, preset.firstRowZ + grid.rows * preset.rowSpacing * 0.35),
+    [grid.rows, preset.firstRowZ, preset.rowSpacing],
   );
   const dollhousePos = useMemo(
-    () => new THREE.Vector3(grid.cols * 0.42 + 4.2, 8.2 + grid.rows * 0.52, FIRST_ROW_Z + grid.rows * ROW_SPACING + 3.6),
-    [grid.cols, grid.rows],
+    () => new THREE.Vector3(grid.cols * 0.42 + 4.2, 8.2 + grid.rows * 0.52, preset.firstRowZ + grid.rows * preset.rowSpacing + 3.6),
+    [grid.cols, grid.rows, preset.firstRowZ, preset.rowSpacing],
   );
   const dollhouseTarget = useMemo(
-    () => new THREE.Vector3(0, 2.1, FIRST_ROW_Z + grid.rows * ROW_SPACING * 0.28),
-    [grid.rows],
+    () => new THREE.Vector3(0, 2.1, preset.firstRowZ + grid.rows * preset.rowSpacing * 0.28),
+    [grid.rows, preset.firstRowZ, preset.rowSpacing],
   );
 
   // Portrait phones see a narrow slice of the room, so widen the lens there.
@@ -162,8 +157,8 @@ function FlatCameraRig({
     } else if (zoomedSeatId) {
       const cell = grid.cells.find((c) => c.id === zoomedSeatId);
       if (cell) {
-        const [x, y, z] = seatWorldPos(cell, grid.cols);
-        goalPos.current.set(x, y + EYE_OFFSET_Y, z);
+        const [x, y, z] = seatWorldPosition(cell, grid.cols, preset);
+        goalPos.current.set(x, y + preset.eyeOffsetY, z);
         goalTarget.current.copy(screenTarget);
       } else {
         goalPos.current.copy(overviewPos);
@@ -241,6 +236,7 @@ function VRFader({ fade }: { fade: { current: number } }) {
 /** Floating Meta Quest / PC VR / Mixed Reality seat HUD with live optical telemetry, source attribution, and Tabletop MR toggle. */
 function VRSeatHud({
   grid,
+  preset,
   venueName,
   showTitle,
   selectedSeatIds,
@@ -254,6 +250,7 @@ function VRSeatHud({
   onToggleHidden,
 }: {
   grid: SeatMapGrid;
+  preset: AuditoriumPreset;
   venueName: string;
   showTitle: string;
   selectedSeatIds: string[];
@@ -268,7 +265,7 @@ function VRSeatHud({
 }) {
   const seat = zoomedSeatId ? grid.cells.find((c) => c.id === zoomedSeatId) ?? null : null;
   const scored = seat ? scoreSeatCell(seat, grid.rows, grid.cols) : null;
-  const metrics = seat ? computeOpticalMetrics(seat, grid.rows, grid.cols, grid.venueTemplate) : null;
+  const metrics = seat ? computePresetOpticalMetrics(seat, grid, preset) : null;
   const exitXR = () => {
     void cinemaXrStore.getState().session?.end();
   };
@@ -332,6 +329,7 @@ function VRSeatHud({
 /** Manages <XROrigin> teleportation, B/Y HUD toggle, Tabletop 1:20 MR framing, and comfort fade inside Meta Quest / OpenXR VR & MR. */
 function VRRig({
   grid,
+  preset,
   venueName,
   showTitle,
   selectedSeatIds,
@@ -343,6 +341,7 @@ function VRRig({
   onExitZoom,
 }: {
   grid: SeatMapGrid;
+  preset: AuditoriumPreset;
   venueName: string;
   showTitle: string;
   selectedSeatIds: string[];
@@ -392,20 +391,20 @@ function VRRig({
     shown.dollhouse && isMR
       ? [0, 0, 0]
       : shown.dollhouse
-        ? [grid.cols * 0.35 + 3.6, Math.max(4.5, grid.rows * 0.45 + 3.2), FIRST_ROW_Z + grid.rows * ROW_SPACING + 2.8]
+        ? [grid.cols * 0.35 + 3.6, Math.max(4.5, grid.rows * 0.45 + 3.2), preset.firstRowZ + grid.rows * preset.rowSpacing + 2.8]
         : cell
           ? (() => {
-              const [x, y, z] = seatWorldPos(cell, grid.cols);
-              return [x, y + EYE_OFFSET_Y - shown.head, z];
+              const [x, y, z] = seatWorldPosition(cell, grid.cols, preset);
+              return [x, y + preset.eyeOffsetY - shown.head, z];
             })()
-          : [0, Math.max(1.2, grid.rows * ROW_RISE + 0.6), FIRST_ROW_Z + grid.rows * ROW_SPACING + 2.2];
+          : [0, Math.max(1.2, grid.rows * preset.rowRise + 0.6), preset.firstRowZ + grid.rows * preset.rowSpacing + 2.2];
 
   const originYaw =
     shown.dollhouse && isMR
       ? 0
       : cell
         ? (() => {
-            const [x, , z] = seatWorldPos(cell, grid.cols);
+            const [x, , z] = seatWorldPosition(cell, grid.cols, preset);
             return Math.atan2(x, z + 0.5);
           })()
         : 0;
@@ -415,6 +414,7 @@ function VRRig({
       <group position={[-0.48, Math.max(0.9, shown.head - 0.34), -0.64]} rotation-y={0.52} rotation-x={-0.18}>
         <VRSeatHud
           grid={grid}
+          preset={preset}
           venueName={venueName}
           showTitle={showTitle}
           selectedSeatIds={selectedSeatIds}
@@ -566,6 +566,7 @@ function ProjectorBeam({ backZ, screenW }: { backZ: number; screenW: number }) {
 
 function Auditorium({
   grid,
+  preset,
   selectedSeatIds,
   compareSeatIds,
   hoverSeatId,
@@ -575,6 +576,7 @@ function Auditorium({
   onHoverSeat,
 }: {
   grid: SeatMapGrid;
+  preset: AuditoriumPreset;
   selectedSeatIds: string[];
   compareSeatIds: string[];
   hoverSeatId: string | null;
@@ -585,13 +587,13 @@ function Auditorium({
 }) {
   const selected = useMemo(() => new Set(selectedSeatIds), [selectedSeatIds]);
   const compared = useMemo(() => new Set(compareSeatIds), [compareSeatIds]);
-  const width = Math.max(11.6, grid.cols * COL_SPACING + 2.8);
-  const depth = FIRST_ROW_Z + grid.rows * ROW_SPACING + 2.6;
+  const { width, depth, screenW, screenH } = useMemo(
+    () => computeAuditoriumDimensions(grid, preset),
+    [grid, preset],
+  );
   const template = grid.venueTemplate;
   const isArena = template === 'arena';
   const isHall = template === 'hall';
-  const screenW = Math.min(width - 1.6, isArena ? 12.2 : isHall ? 11.2 : 10.8);
-  const screenH = isArena ? 4.8 : isHall ? 4.2 : 4.7;
 
   // Procedural screen / concert backdrop texture (self-hosted canvas, zero CDN assets).
   const screenTex = useMemo(() => {
@@ -705,12 +707,12 @@ function Auditorium({
       )}
 
       {Array.from({ length: grid.rows }, (_, r) => {
-        const z = FIRST_ROW_Z + r * ROW_SPACING;
-        const h = Math.max(0.18, r * ROW_RISE + 0.18);
+        const z = preset.firstRowZ + r * preset.rowSpacing;
+        const h = Math.max(0.18, r * preset.rowRise + 0.18);
         return (
           <group key={r}>
             <mesh position={[0, h / 2, z]}>
-              <boxGeometry args={[width - 0.6, h, ROW_SPACING - 0.04]} />
+              <boxGeometry args={[width - 0.6, h, preset.rowSpacing - 0.04]} />
               <meshStandardMaterial
                 color={isArena ? '#181c2b' : '#1d1a24'}
                 roughness={0.88}
@@ -719,12 +721,12 @@ function Auditorium({
               />
             </mesh>
             {/* Illuminated LED step lights along center & outer aisle edges */}
-            <mesh position={[0, h + 0.01, z - ROW_SPACING * 0.46]}>
+            <mesh position={[0, h + 0.01, z - preset.rowSpacing * 0.46]}>
               <boxGeometry args={[0.56, 0.025, 0.05]} />
               <meshBasicMaterial color={isArena ? '#6cb2ff' : '#ffb347'} toneMapped={false} />
             </mesh>
             {[-1, 1].map((side) => (
-              <mesh key={side} position={[side * (width / 2 - 0.55), h + 0.01, z - ROW_SPACING / 2 + 0.06]}>
+              <mesh key={side} position={[side * (width / 2 - 0.55), h + 0.01, z - preset.rowSpacing / 2 + 0.06]}>
                 <boxGeometry args={[0.45, 0.02, 0.05]} />
                 <meshBasicMaterial color={isArena ? '#6cb2ff' : '#ffb347'} toneMapped={false} />
               </mesh>
@@ -853,7 +855,7 @@ function Auditorium({
 
       {/* Upholstered auditorium seats with reclined backrests, armrests & interactive hover halo */}
       {seats.map((cell) => {
-        const [x, y, z] = seatWorldPos(cell, grid.cols);
+        const [x, y, z] = seatWorldPosition(cell, grid.cols, preset);
         const isSel = selected.has(cell.id);
         const isComp = compared.has(cell.id);
         const canClick = cell.state === 'open';
@@ -883,7 +885,7 @@ function Auditorium({
             }}
           >
             <mesh position={[0, 0.24, -0.02]}>
-              <boxGeometry args={[SEAT_W - 0.1, 0.16, SEAT_D - 0.06]} />
+              <boxGeometry args={[preset.seatW - 0.1, 0.16, preset.seatD - 0.06]} />
               <meshStandardMaterial
                 color={color}
                 emissive={emissive}
@@ -891,8 +893,8 @@ function Auditorium({
                 roughness={0.7}
               />
             </mesh>
-            <mesh position={[0, 0.6, SEAT_D * 0.38]} rotation={[-0.12, 0, 0]}>
-              <boxGeometry args={[SEAT_W - 0.1, 0.66, 0.16]} />
+            <mesh position={[0, 0.6, preset.seatD * 0.38]} rotation={[-0.12, 0, 0]}>
+              <boxGeometry args={[preset.seatW - 0.1, 0.66, 0.16]} />
               <meshStandardMaterial
                 color={color}
                 emissive={emissive}
@@ -901,8 +903,8 @@ function Auditorium({
               />
             </mesh>
             {[-1, 1].map((side) => (
-              <mesh key={side} position={[side * (SEAT_W / 2 - 0.02), 0.36, 0.02]}>
-                <boxGeometry args={[0.06, 0.1, SEAT_D - 0.04]} />
+              <mesh key={side} position={[side * (preset.seatW / 2 - 0.02), 0.36, 0.02]}>
+                <boxGeometry args={[0.06, 0.1, preset.seatD - 0.04]} />
                 <meshStandardMaterial color="#17151d" roughness={0.62} />
               </mesh>
             ))}
@@ -914,6 +916,7 @@ function Auditorium({
 }
 
 interface SceneContentProps extends Cinema3DViewerProps {
+  preset: AuditoriumPreset;
   dollhouseMode: boolean;
   hoverSeatId: string | null;
   onHoverSeat: (seatId: string | null) => void;
@@ -929,6 +932,7 @@ function SceneContent(props: SceneContentProps) {
   const auditorium = (
     <Auditorium
       grid={props.grid}
+      preset={props.preset}
       selectedSeatIds={props.selectedSeatIds}
       compareSeatIds={props.compareSeatIds ?? []}
       hoverSeatId={props.hoverSeatId}
@@ -952,6 +956,7 @@ function SceneContent(props: SceneContentProps) {
       {inXR ? (
         <VRRig
           grid={props.grid}
+          preset={props.preset}
           venueName={props.venueName}
           showTitle={props.showTitle}
           selectedSeatIds={props.selectedSeatIds}
@@ -963,7 +968,7 @@ function SceneContent(props: SceneContentProps) {
           onExitZoom={props.onExitZoom}
         />
       ) : (
-        <FlatCameraRig grid={props.grid} zoomedSeatId={props.zoomedSeatId} dollhouseMode={props.dollhouseMode} />
+        <FlatCameraRig grid={props.grid} preset={props.preset} zoomedSeatId={props.zoomedSeatId} dollhouseMode={props.dollhouseMode} />
       )}
     </>
   );
@@ -1012,6 +1017,11 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
     props.onSelectSeat(seatId);
   };
 
+  const preset = useMemo(
+    () => resolveAuditoriumPreset(props.formatTags, props.venueName, props.grid.venueTemplate),
+    [props.formatTags, props.venueName, props.grid.venueTemplate],
+  );
+
   const activeSeat = useMemo(() => {
     const id = props.zoomedSeatId ?? props.selectedSeatIds[0];
     return id ? props.grid.cells.find((c) => c.id === id) ?? null : null;
@@ -1023,8 +1033,8 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
   );
 
   const activeMetrics = useMemo(
-    () => (activeSeat ? computeOpticalMetrics(activeSeat, props.grid.rows, props.grid.cols, props.grid.venueTemplate) : null),
-    [activeSeat, props.grid.rows, props.grid.cols, props.grid.venueTemplate],
+    () => (activeSeat ? computePresetOpticalMetrics(activeSeat, props.grid, preset) : null),
+    [activeSeat, props.grid, preset],
   );
 
   const hoveredSeat = useMemo(
@@ -1038,8 +1048,8 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
   );
 
   const hoveredMetrics = useMemo(
-    () => (hoveredSeat ? computeOpticalMetrics(hoveredSeat, props.grid.rows, props.grid.cols, props.grid.venueTemplate) : null),
-    [hoveredSeat, props.grid.rows, props.grid.cols, props.grid.venueTemplate],
+    () => (hoveredSeat ? computePresetOpticalMetrics(hoveredSeat, props.grid, preset) : null),
+    [hoveredSeat, props.grid, preset],
   );
 
   const compareDelta = useMemo(() => {
@@ -1109,12 +1119,13 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
     >
       <Canvas
         dpr={[1, 1.5]}
-        camera={{ fov: 54, near: 0.1, far: 140, position: [0, 9.5, FIRST_ROW_Z + props.grid.rows * ROW_SPACING + 4.8] }}
+        camera={{ fov: 54, near: 0.1, far: 140, position: [0, 9.5, preset.firstRowZ + props.grid.rows * preset.rowSpacing + 4.8] }}
         gl={{ antialias: true, alpha: true }}
       >
         <XR store={cinemaXrStore}>
           <SceneContent
             {...props}
+            preset={preset}
             dollhouseMode={dollhouseMode}
             hoverSeatId={hoverSeatId}
             onHoverSeat={setHoverSeatId}
@@ -1152,6 +1163,19 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
                       : props.zoomedSeatId
                         ? `First-person · Seat ${props.zoomedSeatId}`
                         : '3D Venue Overview'}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 600,
+                      padding: '2px 7px',
+                      borderRadius: 999,
+                      border: `1px solid ${preset.accentColor}55`,
+                      color: preset.accentColor,
+                      background: 'rgba(15, 19, 32, 0.72)',
+                    }}
+                  >
+                    {preset.label}
                   </span>
                   {activeScore && (
                     <span
