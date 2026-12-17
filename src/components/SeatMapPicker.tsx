@@ -93,7 +93,7 @@ export function SeatMapPicker({
       variant="outlined"
       className="bs-glass-panel"
       data-testid="seat-map-picker"
-      sx={{ mt: 2, p: { xs: 1.5, sm: 2.25 }, borderRadius: 3, bgcolor: 'background.default' }}
+      sx={{ mt: 2, p: { xs: 1.5, sm: 2.25 }, borderRadius: 3, bgcolor: 'background.default', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}
     >
       {/* Header */}
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1.25, flexWrap: 'wrap', mb: 1.5 }}>

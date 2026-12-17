@@ -33,7 +33,7 @@ export function SeatGrid2D({ grid, selectedSeatIds, compareSeatIds = [], compact
   const cellSize = compact ? { xs: 22, sm: 22 } : { xs: 28, sm: 26 };
 
   return (
-    <Box>
+    <Box sx={{ minWidth: 0, maxWidth: '100%' }}>
       <Box
         sx={{
           textAlign: 'center',

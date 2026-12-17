@@ -45,6 +45,12 @@
    Meta Horizon OS + Soft Translucent Surface Mode (Mobile + Quest/XR + Toggle)
    ========================================================================== */
 
+html,
+body {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+
 :root[data-surface='hud'] body {
   background: var(--hud-backdrop-light);
   background-attachment: fixed;
@@ -514,15 +520,20 @@
   .bs-studio-backdrop {
     display: flex;
     flex-direction: column;
+    max-width: 100vw;
+    overflow: hidden;
   }
 
   .bs-studio-stage {
     flex: 0 0 54dvh;
     min-height: 295px;
+    max-width: 100%;
   }
 
   .bs-studio-dock {
     flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
     border-left: none;
     border-top: 1px solid var(--hud-glass-ring);
     border-radius: 26px 26px 0 0;

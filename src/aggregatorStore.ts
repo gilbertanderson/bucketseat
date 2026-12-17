@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 import { buildAustinDemoResponse } from '../shared/demoData';
+import { buildMovieGluFallbackOccurrences } from '../shared/moviegluFallback';
 import { pickContiguousFromSeed } from '../shared/scoring';
 import type { AggregatedOccurrence, Category, ProviderOffer, SearchQuery, SearchResponse } from '../shared/schema';
+import { rankBestGroupSeats, resolveAuditoriumPreset } from './three/AuditoriumBuilder';
 import type { ColorMode } from './design/muiTheme';
 
 export type ViewMode = 'by_show' | 'by_venue' | 'map';
@@ -140,8 +142,19 @@ export const useAggregatorStore = create<AggregatorState>((set, get) => ({
   search: async () => {
     const { query } = get();
     const apiBase = (import.meta.env.VITE_API_BASE as string | undefined) ?? (import.meta.env.DEV ? '' : null);
+    const buildOfflineResponse = (): SearchResponse => {
+      const base = buildAustinDemoResponse(query);
+      if (query.category === 'concert' || query.category === 'live_theater') return base;
+      const mg = buildMovieGluFallbackOccurrences({ postalCode: query.postalCode, partySize: query.partySize });
+      return {
+        ...base,
+        providers: [mg.health, ...base.providers],
+        occurrences: [...mg.occurrences, ...base.occurrences],
+      };
+    };
+
     if (apiBase === null) {
-      set({ response: buildAustinDemoResponse(query), loading: false });
+      set({ response: buildOfflineResponse(), loading: false });
       return;
     }
     set({ loading: true });
@@ -152,12 +165,29 @@ export const useAggregatorStore = create<AggregatorState>((set, get) => ({
         category: query.category,
         partySize: String(query.partySize),
       });
-      const res = await fetch(`${apiBase}/api/search?${params.toString()}`, { signal: AbortSignal.timeout(3500) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as SearchResponse;
+      const [searchRes, showtimesRes] = await Promise.all([
+        fetch(`${apiBase}/api/search?${params.toString()}`, { signal: AbortSignal.timeout(3500) }),
+        query.category !== 'concert' && query.category !== 'live_theater'
+          ? fetch(`${apiBase}/api/showtimes?${params.toString()}`, { signal: AbortSignal.timeout(3500) }).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      if (!searchRes.ok) throw new Error(`HTTP ${searchRes.status}`);
+      const data = (await searchRes.json()) as SearchResponse;
+      if (showtimesRes && showtimesRes.ok) {
+        const mgData = (await showtimesRes.json()) as SearchResponse;
+        const existingIds = new Set(data.occurrences.map((o) => o.id));
+        const extraMovies = mgData.occurrences.filter((o) => !existingIds.has(o.id));
+        if (extraMovies.length) {
+          data.occurrences = [...extraMovies, ...data.occurrences];
+          const existingProviders = new Set(data.providers.map((p) => p.providerId));
+          for (const p of mgData.providers) {
+            if (!existingProviders.has(p.providerId)) data.providers.unshift(p);
+          }
+        }
+      }
       set({ response: data, loading: false });
     } catch {
-      set({ response: buildAustinDemoResponse(query), loading: false });
+      set({ response: buildOfflineResponse(), loading: false });
     }
   },
 
@@ -217,9 +247,17 @@ export const useAggregatorStore = create<AggregatorState>((set, get) => ({
   },
 
   pickBestSeats: () => {
-    const { response, activeOccurrenceId, activeOfferId } = get();
+    const { response, activeOccurrenceId, activeOfferId, query } = get();
     const found = findActiveOffer(response, activeOccurrenceId, activeOfferId);
-    const best = found?.offer.seatSummary?.bestBlock;
+    if (!found) return;
+    const seatMap = found.offer.seatMap;
+    const preset = resolveAuditoriumPreset(
+      found.occ.formatTags,
+      found.occ.venue.name,
+      seatMap?.venueTemplate ?? found.occ.venue.venueTemplate,
+    );
+    const ranked = seatMap ? rankBestGroupSeats(seatMap, query.partySize, preset) : [];
+    const best = ranked[0] ?? found.offer.seatSummary?.bestBlock;
     if (!best) return;
     const centerSeat = best.seatIds[Math.floor(best.seatIds.length / 2)];
     set({ selectedSeatIds: best.seatIds, zoomedSeatId: centerSeat });
