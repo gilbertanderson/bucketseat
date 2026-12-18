@@ -56,6 +56,60 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     expect(errors).toEqual([]);
   });
 
+  test('Finder keeps location and seat count visible while advanced filters remain collapsible', async ({ page }) => {
+    await page.goto('/bucketseat/');
+    await expect(page.getByTestId('finder-view')).toBeVisible();
+
+    const postalCode = page.getByRole('textbox', { name: 'Postal code' });
+    const seats = page.getByRole('combobox', { name: 'Seats' });
+    const search = page.getByRole('textbox', { name: 'Search movies, artists, or venues' });
+    const filters = page.getByTestId('toggle-filters');
+    await expect(postalCode).toBeVisible();
+    await expect(seats).toBeVisible();
+    await expect(filters).toHaveAttribute('aria-expanded', 'false');
+
+    const [searchBounds, postalBounds, seatsBounds, filterBounds] = await Promise.all([
+      search.boundingBox(),
+      postalCode.boundingBox(),
+      seats.boundingBox(),
+      filters.boundingBox(),
+    ]);
+    expect(searchBounds).not.toBeNull();
+    expect(postalBounds).not.toBeNull();
+    expect(seatsBounds).not.toBeNull();
+    expect(filterBounds).not.toBeNull();
+    expect([postalBounds!.y, seatsBounds!.y, filterBounds!.y].every((y) => Math.abs(y - searchBounds!.y) < 2)).toBe(
+      true,
+    );
+
+    await postalCode.fill('78704');
+    await expect(postalCode).toHaveValue('78704');
+    await page.getByTestId('view-map').click();
+    await expect(page.getByTestId('venue-map-view')).toContainText('78704 · 15 mi radius');
+    await page.getByTestId('view-list').click();
+
+    const summary = page.getByText(/^\d+ options?$/);
+    const beforeSeatChange = await summary.textContent();
+    await seats.click();
+    await page.getByRole('option', { name: '6 seats' }).click();
+    await expect(seats).toContainText('6 seats');
+    await expect.poll(() => summary.textContent()).not.toBe(beforeSeatChange);
+
+    await filters.click();
+    await expect(filters).toHaveAttribute('aria-expanded', 'true');
+    const radius = page.getByRole('combobox', { name: 'Radius' });
+    const sort = page.getByRole('combobox', { name: 'Sort' });
+    await expect(radius).toBeVisible();
+    await expect(sort).toBeVisible();
+    await sort.click();
+    await page.getByRole('option', { name: 'Soonest' }).click();
+    await expect(sort).toContainText('Soonest');
+
+    const availability = page.getByRole('button', { name: /Only available/ });
+    await availability.click();
+    await expect(page.getByRole('button', { name: 'Include sold out' })).toBeVisible();
+  });
+
   test('desktop 2D seat map -> seat pick launches 70/30 Split 3D Studio with seat-hopping, Compare 3 seats, H key & Esc', async ({
     page,
   }) => {
@@ -178,6 +232,9 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     await expect(page.getByTestId('finder-view')).toBeVisible();
     // Auto-detects small/touch viewport -> Cupertino / One UI translucent HUD surface
     await expect(page.locator('html')).toHaveAttribute('data-surface', 'hud');
+    await expect(page.getByRole('textbox', { name: 'Postal code' })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Seats' })).toBeVisible();
+    await expect(page.getByTestId('toggle-filters')).toHaveAttribute('aria-expanded', 'false');
 
     // Single-row compact header guard
     const headerHeight = await page.locator('header').first().evaluate((el) => el.getBoundingClientRect().height);

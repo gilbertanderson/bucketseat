@@ -348,7 +348,14 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
       <Container maxWidth="md" sx={{ pt: 2 }}>
         {/* Keep the search and key view switcher visible; secondary controls live in Filters. */}
         <Paper variant="outlined" className="bs-glass-panel" sx={{ p: 1.25, mb: 1.75, borderRadius: 3 }}>
-          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: { xs: 'wrap', sm: 'nowrap' } }}>
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'minmax(0, 1fr) 130px 125px auto' },
+              gap: 1,
+              alignItems: 'center',
+            }}
+          >
             <TextField
               size="small"
               fullWidth
@@ -356,13 +363,36 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
               value={query.query}
               onChange={(e) => updateQuery({ query: e.target.value })}
               slotProps={{ htmlInput: { 'aria-label': 'Search movies, artists, or venues' } }}
+              sx={{ gridColumn: { xs: '1 / -1', sm: 'auto' }, minWidth: 0 }}
             />
+            <TextField
+              label="ZIP / Area"
+              size="small"
+              fullWidth
+              value={query.postalCode}
+              onChange={(e) => updateQuery({ postalCode: e.target.value })}
+              slotProps={{ htmlInput: { 'aria-label': 'Postal code' } }}
+            />
+            <FormControl size="small" fullWidth>
+              <InputLabel id="party-label">Seats</InputLabel>
+              <Select
+                labelId="party-label"
+                label="Seats"
+                value={query.partySize}
+                onChange={(e) => updateQuery({ partySize: Number(e.target.value) })}
+              >
+                {[1, 2, 3, 4, 5, 6].map((n) => (
+                  <MenuItem key={n} value={n}>{n} {n === 1 ? 'seat' : 'seats'}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
             <Button
               variant={filtersOpen ? 'contained' : 'outlined'}
               onClick={() => setFiltersOpen((v) => !v)}
               aria-expanded={filtersOpen}
               data-testid="toggle-filters"
               sx={{
+                gridColumn: { xs: '1 / -1', sm: 'auto' },
                 flexShrink: 0,
                 whiteSpace: 'nowrap',
                 gap: 0.75,
@@ -420,14 +450,7 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
                 selectedDateKey={query.dateKey}
                 onSelectDate={(dateKey) => updateQuery({ dateKey })}
               />
-              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(4, 1fr)' }, gap: 1.25 }}>
-                <TextField
-                  label="ZIP / Area"
-                  size="small"
-                  value={query.postalCode}
-                  onChange={(e) => updateQuery({ postalCode: e.target.value })}
-                  slotProps={{ htmlInput: { 'aria-label': 'Postal code' } }}
-                />
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 1.25 }}>
                 <FormControl size="small">
                   <InputLabel id="radius-label">Radius</InputLabel>
                   <Select
@@ -438,19 +461,6 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
                   >
                     {[5, 10, 15, 25, 50].map((mi) => (
                       <MenuItem key={mi} value={mi}>{mi} mi</MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-                <FormControl size="small">
-                  <InputLabel id="party-label">Seats</InputLabel>
-                  <Select
-                    labelId="party-label"
-                    label="Seats"
-                    value={query.partySize}
-                    onChange={(e) => updateQuery({ partySize: Number(e.target.value) })}
-                  >
-                    {[1, 2, 3, 4, 5, 6].map((n) => (
-                      <MenuItem key={n} value={n}>{n} {n === 1 ? 'seat' : 'seats'}</MenuItem>
                     ))}
                   </Select>
                 </FormControl>
