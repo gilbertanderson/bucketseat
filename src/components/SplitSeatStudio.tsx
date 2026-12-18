@@ -11,6 +11,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { scoreSeatCell } from '../../shared/scoring';
 import type { AggregatedOccurrence, ProviderOffer } from '../data/sources';
 import { ArrowLeftIcon } from './HorizonIcons';
+import { SeatSelectionTimer } from './SeatSelectionTimer';
 import { SeatGrid2D } from './SeatGrid2D';
 import { SourcePill } from './SourcePill';
 
@@ -296,6 +297,11 @@ export function SplitSeatStudio({
               </Typography>
             )}
           </Box>
+          <div className="bs-studio-seat-source">
+            <Typography variant="caption" color="text.secondary">Seat map source</Typography>
+            <SourcePill source={offer.source} showFreshness={false} />
+          </div>
+          <SeatSelectionTimer />
           <Button
             fullWidth
             variant="contained"

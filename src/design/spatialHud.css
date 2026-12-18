@@ -623,3 +623,604 @@ body {
     transition: none;
   }
 }
+
+/* Cinema-style 2D seat picker */
+.bs-ticket-picker {
+  color: #f7f3ef;
+  background: linear-gradient(145deg, #332522 0%, #211b1a 52%, #171619 100%) !important;
+  border-color: rgba(235, 152, 86, 0.32) !important;
+  box-shadow: 0 18px 48px rgba(28, 14, 8, 0.2) !important;
+}
+
+.bs-ticket-picker .MuiTypography-root {
+  color: #f7f3ef;
+}
+
+.bs-ticket-picker .bs-ticket-header {
+  padding: 18px 20px 0;
+  background:
+    radial-gradient(ellipse at 4% 12%, rgba(201, 111, 58, 0.36), transparent 58%),
+    linear-gradient(115deg, rgba(97, 52, 33, 0.7), rgba(38, 31, 30, 0.92));
+}
+
+.bs-ticket-event {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.bs-ticket-event-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 12px;
+  background: linear-gradient(150deg, rgba(247, 158, 87, 0.28), rgba(255, 255, 255, 0.06));
+  color: #ffb06e;
+  font-size: 19px;
+}
+
+.bs-ticket-event-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.bs-ticket-title {
+  overflow: hidden;
+  font-family: var(--font-display) !important;
+  font-weight: 750 !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bs-ticket-event-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px 12px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  color: rgba(247, 243, 239, 0.72);
+  font-size: 12px;
+}
+
+.bs-ticket-event-meta > span + span:not(.src-pill)::before {
+  content: '·';
+  margin-right: 10px;
+  color: rgba(247, 243, 239, 0.4);
+}
+
+.bs-ticket-close {
+  min-width: 44px !important;
+  color: rgba(247, 243, 239, 0.76) !important;
+}
+
+.bs-ticket-showtime-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px -20px 0;
+  padding: 11px 20px 13px;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(18, 15, 15, 0.28);
+}
+
+.bs-ticket-showtime-row > div:first-child {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.bs-ticket-eyebrow {
+  display: block;
+  color: rgba(247, 243, 239, 0.66);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.bs-ticket-seat-count {
+  color: #ffb06e;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.bs-ticket-showtime {
+  text-align: right;
+}
+
+.bs-ticket-showtime strong {
+  display: block;
+  margin-top: 2px;
+  font: 700 18px/1.2 var(--font-display);
+  color: #fff;
+}
+
+.bs-ticket-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 248px;
+  gap: 14px;
+  padding: 14px;
+}
+
+.bs-ticket-map-panel,
+.bs-ticket-summary {
+  min-width: 0;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  background: rgba(15, 15, 19, 0.58);
+}
+
+.bs-ticket-map-panel {
+  padding: 14px 12px 10px;
+}
+
+.bs-ticket-map-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 2px 12px;
+}
+
+.bs-ticket-section-title {
+  font-family: var(--font-display) !important;
+  font-weight: 750 !important;
+}
+
+.bs-ticket-muted {
+  margin-top: 2px !important;
+  color: rgba(247, 243, 239, 0.62) !important;
+  font-size: 12px !important;
+}
+
+.bs-ticket-map-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.bs-ticket-map-actions .MuiButton-root {
+  min-height: 40px;
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #f7f3ef;
+}
+
+.bs-ticket-map-well {
+  overflow: hidden;
+  padding: 12px 8px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(242, 144, 78, 0.11), transparent 42%),
+    #17171b;
+}
+
+.bs-seat-screen {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  height: 105px;
+  margin: 0 4px 8px;
+  padding-top: 3px;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.bs-seat-screen::before {
+  position: absolute;
+  inset: 20px 11% 0;
+  border-top: 4px solid #f59a54;
+  border-radius: 50% 50% 0 0 / 42% 42% 0 0;
+  background: linear-gradient(180deg, rgba(204, 112, 62, 0.18), rgba(204, 112, 62, 0));
+  box-shadow: 0 -5px 18px rgba(244, 145, 78, 0.1);
+  content: '';
+}
+
+.bs-seat-screen span {
+  position: relative;
+  z-index: 1;
+}
+
+.bs-seat-screen-compact {
+  height: 66px;
+  margin-bottom: 5px;
+  font-size: 10px;
+}
+
+.bs-seat-screen-compact::before {
+  inset: 17px 15% 0;
+  border-top-width: 3px;
+}
+
+.bs-seat-rows {
+  gap: 6px !important;
+}
+
+.bs-seat-rows .bs-seat-cell {
+  border: 1px solid #4b4c54 !important;
+  border-radius: 6px !important;
+  background: #d3d2d7 !important;
+  color: #25232a !important;
+  font-weight: 650 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  transition: transform 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
+}
+
+.bs-seat-rows .bs-seat-cell-premium {
+  border-color: #e5a84b !important;
+  background: #e5b967 !important;
+  color: #2b2114 !important;
+}
+
+.bs-seat-rows .bs-seat-cell-unavailable {
+  border-color: transparent !important;
+  background: #494a52 !important;
+  color: #a4a5ad !important;
+  box-shadow: none;
+}
+
+.bs-seat-rows .bs-seat-cell-selected {
+  border-color: #ffad68 !important;
+  background: #f0782e !important;
+  color: #fff !important;
+  box-shadow: 0 0 0 2px rgba(240, 120, 46, 0.24), 0 3px 12px rgba(240, 120, 46, 0.25);
+}
+
+.bs-seat-rows .bs-seat-cell-compared:not(.bs-seat-cell-selected) {
+  border-color: #54c69b !important;
+  box-shadow: 0 0 0 2px rgba(84, 198, 155, 0.2);
+}
+
+.bs-seat-rows .bs-seat-cell:not(:disabled):hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32);
+}
+
+.bs-seat-rows-compact {
+  gap: 4px !important;
+}
+
+.bs-seat-rows-compact .bs-seat-cell {
+  border-radius: 5px !important;
+}
+
+.bs-ticket-map-well [role='grid'] {
+  padding-bottom: 2px;
+}
+
+.bs-ticket-map-well [role='grid'] + .MuiBox-root {
+  color: rgba(247, 243, 239, 0.7) !important;
+}
+
+.bs-ticket-map-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 2px 0;
+}
+
+.bs-ticket-sightline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  color: rgba(247, 243, 239, 0.68);
+  font-size: 11px;
+}
+
+.bs-ticket-sightline strong {
+  color: #fff;
+}
+
+.bs-ticket-summary {
+  position: sticky;
+  top: 76px;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 16px;
+  background:
+    radial-gradient(ellipse at 0% 0%, rgba(201, 111, 58, 0.16), transparent 62%),
+    rgba(15, 15, 19, 0.7);
+}
+
+.bs-ticket-summary .bs-ticket-section-title {
+  margin-top: 3px;
+}
+
+.bs-ticket-selected {
+  margin: 12px 0 3px;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.bs-ticket-party,
+.bs-ticket-provider-note {
+  margin: 0;
+  color: rgba(247, 243, 239, 0.62);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.bs-ticket-source,
+.bs-studio-seat-source {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.bs-studio-seat-source {
+  margin-top: 0;
+}
+
+.bs-ticket-total {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 5px 10px;
+  padding: 13px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.bs-ticket-total > span {
+  color: rgba(247, 243, 239, 0.74);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.bs-ticket-total strong {
+  color: #fff;
+  font: 700 22px/1.2 var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.bs-ticket-total small {
+  grid-column: 1 / -1;
+  color: rgba(247, 243, 239, 0.54);
+  font-size: 11px;
+}
+
+.bs-ticket-summary .bs-ticket-continue {
+  min-height: 48px;
+  border: 1px solid #f59a54;
+  border-radius: 999px;
+  background: linear-gradient(100deg, #a64e20, #6f281e);
+  color: #fff;
+  font-weight: 750;
+  text-align: center;
+  text-decoration: none;
+}
+
+.bs-ticket-summary .bs-ticket-continue:hover {
+  background: linear-gradient(100deg, #bd6029, #833321);
+}
+
+.bs-ticket-summary .bs-ticket-continue.Mui-disabled {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: #454044;
+  color: rgba(255, 255, 255, 0.48);
+}
+
+.bs-ticket-provider-note {
+  margin-top: -10px;
+  text-align: center;
+}
+
+.bs-selection-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 5px 9px;
+  border: 1px solid rgba(255, 176, 110, 0.34);
+  border-radius: 999px;
+  background: rgba(240, 120, 46, 0.1);
+  color: #ffc18d;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.bs-selection-timer-idle {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.045);
+  color: rgba(247, 243, 239, 0.66);
+  font-weight: 500;
+}
+
+.bs-selection-timer-dot {
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff9a54;
+  box-shadow: 0 0 9px rgba(255, 154, 84, 0.55);
+}
+
+.bs-selection-timer-value {
+  color: #fff;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.bs-selection-timer-urgent {
+  border-color: rgba(255, 104, 92, 0.58);
+  background: rgba(163, 42, 34, 0.2);
+  color: #ffd1ca;
+}
+
+.bs-selection-timer-urgent .bs-selection-timer-dot {
+  background: #ff7164;
+  box-shadow: 0 0 9px rgba(255, 113, 100, 0.68);
+}
+
+.bs-studio-dock-footer .bs-selection-timer {
+  align-self: flex-start;
+}
+
+@media (max-width: 739px) {
+  .bs-ticket-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 10px;
+  }
+
+  .bs-ticket-summary {
+    position: static;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px 12px;
+    padding: 13px;
+  }
+
+  .bs-ticket-summary > div:first-child {
+    grid-row: span 2;
+  }
+
+  .bs-ticket-summary .bs-ticket-eyebrow,
+  .bs-ticket-summary .bs-ticket-section-title,
+  .bs-ticket-party {
+    display: none;
+  }
+
+  .bs-ticket-selected {
+    margin: 0;
+  }
+
+  .bs-ticket-total {
+    grid-column: 2;
+    grid-row: 1;
+    padding: 0;
+    border: 0;
+  }
+
+  .bs-ticket-total > span,
+  .bs-ticket-total small {
+    display: none;
+  }
+
+  .bs-ticket-summary .bs-selection-timer,
+  .bs-ticket-summary .bs-ticket-continue,
+  .bs-ticket-provider-note {
+    grid-column: 1 / -1;
+  }
+
+  .bs-ticket-summary .bs-selection-timer {
+    justify-self: start;
+  }
+
+  .bs-ticket-provider-note {
+    margin: -5px 0 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .bs-ticket-header {
+    padding: 13px 13px 0 !important;
+  }
+
+  .bs-ticket-event {
+    gap: 8px;
+  }
+
+  .bs-ticket-event-mark {
+    flex-basis: 36px;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+  }
+
+  .bs-ticket-title {
+    font-size: 17px !important;
+  }
+
+  .bs-ticket-event-meta {
+    gap: 4px 8px;
+    font-size: 11px;
+  }
+
+  .bs-ticket-showtime-row {
+    margin: 12px -13px 0;
+    padding: 9px 13px 11px;
+  }
+
+  .bs-ticket-showtime-row > div:first-child {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .bs-ticket-eyebrow {
+    font-size: 10px;
+  }
+
+  .bs-ticket-showtime strong {
+    font-size: 16px;
+  }
+
+  .bs-ticket-map-panel {
+    padding: 10px 7px 8px;
+  }
+
+  .bs-ticket-map-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .bs-ticket-map-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .bs-ticket-map-well {
+    padding: 9px 3px 7px;
+  }
+
+  .bs-seat-screen {
+    height: 78px;
+    margin-bottom: 5px;
+  }
+
+  .bs-seat-screen::before {
+    inset: 19px 8% 0;
+  }
+
+  .bs-seat-rows {
+    gap: 5px !important;
+  }
+
+  .bs-seat-rows .bs-seat-cell {
+    width: 26px !important;
+    height: 30px !important;
+    font-size: 9px !important;
+  }
+
+  .bs-ticket-summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bs-seat-rows .bs-seat-cell {
+    transition: none;
+  }
+}

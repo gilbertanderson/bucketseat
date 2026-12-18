@@ -64,6 +64,8 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     await expect(picker).toBeVisible();
     await expect(page.getByTestId('split-3d-studio')).toHaveCount(0);
     await expect(page.locator('canvas')).toHaveCount(0);
+    await expect(picker.locator('button.bs-seat-cell-unavailable').first()).toBeDisabled();
+    await expect(picker.getByText('Seat map source')).toBeVisible();
 
     // Selecting any open seat immediately launches the full-viewport 70/30 Split 3D Studio
     await picker.locator('button[data-seat-id]:not([disabled])').first().click();
@@ -114,6 +116,35 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     expect(errors).toEqual([]);
   });
 
+  test('seat picker keeps the 2D map available in 3D and selecting the active seat returns to 2D', async ({ page }) => {
+    await page.goto('/bucketseat/');
+    await page.locator('button.avail-clickable').first().click();
+
+    const picker = page.getByTestId('seat-map-picker');
+    await expect(picker.getByRole('heading', { name: 'Choose your seats' })).toBeVisible();
+    await expect(picker.getByTestId('seat-selection-timer')).toContainText('provider confirms a hold');
+    await expect(picker.getByTestId('continue-to-provider')).toBeDisabled();
+
+    const seat = picker.locator('button[data-seat-id]:not([disabled])').first();
+    const seatId = await seat.getAttribute('data-seat-id');
+    expect(seatId).toBeTruthy();
+    await seat.click();
+
+    const studio = page.getByTestId('split-3d-studio');
+    await expect(studio).toBeVisible();
+    await expect(studio.locator('.bs-studio-dock [role="grid"]')).toBeVisible();
+    await expect(studio.getByTestId('seat-selection-timer')).toContainText('provider confirms a hold');
+    await expect(studio.getByText('Seat map source')).toBeVisible();
+    await expect(studio.locator(`.bs-studio-dock button[data-seat-id="${seatId}"]`)).toHaveAttribute('aria-pressed', 'true');
+
+    await studio.locator(`.bs-studio-dock button[data-seat-id="${seatId}"]`).click();
+    await expect(page.getByTestId('split-3d-studio')).toHaveCount(0);
+    await expect(picker).toBeVisible();
+    await expect(picker.getByTestId('seat-selection-timer')).toContainText('provider confirms a hold');
+    await expect(picker.getByText('Seat map source')).toBeVisible();
+    await expect(picker.getByTestId('continue-to-provider')).toBeDisabled();
+  });
+
   test('mobile (390x844, touch): auto-enables translucent HUD, single-row header <= 66px, zero overflow, touch 70/30 Split 3D Studio', async ({
     browser,
   }) => {
@@ -150,12 +181,15 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     await page.locator('button.avail-clickable').first().tap();
     const picker = page.getByTestId('seat-map-picker');
     await expect(picker).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
     await picker.locator('button[data-seat-id]:not([disabled])').first().tap();
 
     const studio = page.getByTestId('split-3d-studio');
     await expect(studio).toBeVisible();
     await expect(studio.getByTestId('cinema-3d-viewer')).toBeVisible();
     await expect(studio.getByTestId('studio-back-btn')).toBeVisible();
+    await expect(studio.locator('.bs-studio-dock [role="grid"]')).toBeVisible();
+    await expect(studio.getByTestId('seat-selection-timer')).toBeVisible();
     expect(errors).toEqual([]);
     await context.close();
   });

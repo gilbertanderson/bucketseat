@@ -84,4 +84,31 @@ describe('cross-source deduplication & store select-to-zoom', () => {
     after.exitSeatZoom();
     expect(useAggregatorStore.getState().zoomedSeatId).toBeNull();
   });
+
+  it('clears the selection and returns to 2D when the active seat is selected again', () => {
+    const st = useAggregatorStore.getState();
+    st.openOccurrence('dune-thu-mueller-1900', 'alamo');
+    const occ = useAggregatorStore.getState().response.occurrences.find((o) => o.id === 'dune-thu-mueller-1900')!;
+    const openSeat = occ.offers[0].seatMap!.cells.find((c) => c.state === 'open')!;
+    useAggregatorStore.getState().selectSeat(openSeat.id);
+
+    useAggregatorStore.getState().selectSeat(openSeat.id);
+
+    const after = useAggregatorStore.getState();
+    expect(after.selectedSeatIds).toEqual([]);
+    expect(after.zoomedSeatId).toBeNull();
+  });
+
+  it('does not select a seat that the provider marks unavailable', () => {
+    const st = useAggregatorStore.getState();
+    st.openOccurrence('dune-thu-mueller-1900', 'alamo');
+    const occ = useAggregatorStore.getState().response.occurrences.find((o) => o.id === 'dune-thu-mueller-1900')!;
+    const unavailableSeat = occ.offers[0].seatMap!.cells.find((cell) => cell.state !== 'open' && cell.state !== 'aisle')!;
+
+    useAggregatorStore.getState().selectSeat(unavailableSeat.id);
+
+    const after = useAggregatorStore.getState();
+    expect(after.selectedSeatIds).toEqual([]);
+    expect(after.zoomedSeatId).toBeNull();
+  });
 });

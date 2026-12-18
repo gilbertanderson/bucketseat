@@ -68,4 +68,14 @@ test.describe('Design system & Storybook stories', () => {
     await expect(page.getByRole('button', { name: /Source: Ticketmaster/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /BucketSeat estimate/i })).toBeVisible();
   });
+
+  test('sold-out seat map disables seat selection and clearly reports no seats available', async ({ page }) => {
+    await page.goto(storyUrl('bucketseat-mui-design-system--sold-out-seat-map'));
+    const picker = page.getByTestId('seat-map-picker');
+
+    await expect(picker.getByTestId('no-available-seats')).toHaveText('No seats are currently available.');
+    await expect(picker.locator('button[data-seat-id]:not([disabled])')).toHaveCount(0);
+    await expect(picker.getByTestId('pick-best-3d')).toHaveCount(0);
+    await expect(picker.getByTestId('continue-to-provider')).toBeDisabled();
+  });
 });

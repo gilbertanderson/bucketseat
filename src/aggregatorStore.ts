@@ -213,7 +213,11 @@ export const useAggregatorStore = create<AggregatorState>((set, get) => ({
     if (!offer) return;
     const filtered = response.occurrences.filter((o) => o.id !== occurrence.id);
     const best = offer.seatSummary?.bestBlock;
-    const bestSeatIds = autoZoomBest && best ? best.seatIds : [];
+    const seatMap = offer.seatMap;
+    const bestSeatIds = autoZoomBest && best && seatMap &&
+      best.seatIds.every((id) => seatMap.cells.some((cell) => cell.id === id && cell.state === 'open'))
+      ? best.seatIds
+      : [];
     const zoomed = bestSeatIds.length > 0 ? bestSeatIds[Math.floor(bestSeatIds.length / 2)] : null;
     set({
       response: { ...response, occurrences: [occurrence, ...filtered] },
@@ -236,14 +240,24 @@ export const useAggregatorStore = create<AggregatorState>((set, get) => ({
       hudHidden: false,
     }),
 
-  /** Selecting any open seat immediately switches into the 70/30 Split 3D Studio zoomed directly to that seat's view. */
+  /** Selecting a seat opens its 3D view; selecting that same view seat again clears the selection. */
   selectSeat: (seatId) => {
-    const { response, activeOccurrenceId, activeOfferId, query } = get();
+    const { response, activeOccurrenceId, activeOfferId, query, selectedSeatIds, zoomedSeatId } = get();
+    if (selectedSeatIds.includes(seatId) && (!zoomedSeatId || zoomedSeatId === seatId)) {
+      set({ selectedSeatIds: [], zoomedSeatId: null, hudHidden: false });
+      return;
+    }
     const found = findActiveOffer(response, activeOccurrenceId, activeOfferId);
     if (!found?.offer.seatMap) return;
+    const seed = found.offer.seatMap.cells.find((cell) => cell.id === seatId);
+    if (!seed || seed.state !== 'open') return;
     const picked = pickContiguousFromSeed(found.offer.seatMap, seatId, query.partySize);
     if (!picked.length) return;
-    set({ selectedSeatIds: picked, zoomedSeatId: seatId });
+    set({
+      selectedSeatIds: picked,
+      zoomedSeatId: seatId,
+      hudHidden: false,
+    });
   },
 
   pickBestSeats: () => {
@@ -258,17 +272,31 @@ export const useAggregatorStore = create<AggregatorState>((set, get) => ({
     );
     const ranked = seatMap ? rankBestGroupSeats(seatMap, query.partySize, preset) : [];
     const best = ranked[0] ?? found.offer.seatSummary?.bestBlock;
-    if (!best) return;
+    if (
+      !best ||
+      !seatMap ||
+      !best.seatIds.every((id) => seatMap.cells.some((cell) => cell.id === id && cell.state === 'open'))
+    ) {
+      return;
+    }
     const centerSeat = best.seatIds[Math.floor(best.seatIds.length / 2)];
-    set({ selectedSeatIds: best.seatIds, zoomedSeatId: centerSeat });
+    set({
+      selectedSeatIds: best.seatIds,
+      zoomedSeatId: centerSeat,
+      hudHidden: false,
+    });
   },
 
   exitSeatZoom: () => set({ zoomedSeatId: null, hudHidden: false }),
 
   toggleCompareSeat: (seatId) => {
-    const cur = get().compareSeatIds;
+    const { compareSeatIds: cur, response, activeOccurrenceId, activeOfferId } = get();
     if (cur.includes(seatId)) set({ compareSeatIds: cur.filter((id) => id !== seatId) });
-    else if (cur.length < 3) set({ compareSeatIds: [...cur, seatId] });
+    else {
+      const found = findActiveOffer(response, activeOccurrenceId, activeOfferId);
+      const seat = found?.offer.seatMap?.cells.find((cell) => cell.id === seatId);
+      if (cur.length < 3 && seat?.state === 'open') set({ compareSeatIds: [...cur, seatId] });
+    }
   },
 
   setHudHidden: (hudHidden) => set({ hudHidden }),

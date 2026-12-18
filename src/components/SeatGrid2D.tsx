@@ -34,25 +34,12 @@ export function SeatGrid2D({ grid, selectedSeatIds, compareSeatIds = [], compact
 
   return (
     <Box sx={{ minWidth: 0, maxWidth: '100%' }}>
-      <Box
-        sx={{
-          textAlign: 'center',
-          py: 0.55,
-          mb: 1.15,
-          borderRadius: 1.5,
-          border: '1px solid',
-          borderColor: 'divider',
-          fontFamily: 'var(--font-mono)',
-          fontSize: 10.5,
-          letterSpacing: '0.14em',
-          color: 'text.secondary',
-        }}
-      >
-        ── {grid.screenLabel} ──
+      <Box className={`bs-seat-screen${compact ? ' bs-seat-screen-compact' : ''}`} role="img" aria-label={`${grid.screenLabel} or stage`}>
+        <span>{grid.screenLabel}</span>
       </Box>
 
       <Box role="grid" aria-label="Interactive seat map" sx={{ overflowX: 'auto', pb: 0.75 }}>
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: compact ? 0.45 : 0.65, width: 'max-content', mx: 'auto', px: 0.25 }}>
+        <Box className={`bs-seat-rows${compact ? ' bs-seat-rows-compact' : ''}`} sx={{ display: 'flex', flexDirection: 'column', gap: compact ? 0.45 : 0.65, width: 'max-content', mx: 'auto', px: 0.25 }}>
           {rowsGrouped.map((rowCells) => (
             <Box key={rowCells[0].rowLabel} role="row" sx={{ display: 'flex', alignItems: 'center', gap: compact ? 0.35 : 0.5 }}>
               <Typography
@@ -82,6 +69,7 @@ export function SeatGrid2D({ grid, selectedSeatIds, compareSeatIds = [], compact
                     component="button"
                     type="button"
                     disabled={!isOpen}
+                    className={`bs-seat-cell${isSel ? ' bs-seat-cell-selected' : ''}${isComp ? ' bs-seat-cell-compared' : ''}${!isOpen ? ' bs-seat-cell-unavailable' : ''}${cell.kind === 'premium' ? ' bs-seat-cell-premium' : ''}`}
                     data-seat-id={cell.id}
                     aria-label={`Row ${cell.rowLabel} Seat ${cell.seatNumber}, ${isOpen ? (isSel ? 'selected' : isComp ? 'pinned for compare' : 'open') : 'taken'}`}
                     aria-pressed={isSel}
