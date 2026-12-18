@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { buildAustinDemoResponse } from '../../shared/demoData';
 import { pickContiguousFromSeed } from '../../shared/scoring';
 import { DateHeatStrip } from '../components/DateHeatStrip';
@@ -37,13 +37,33 @@ export const InteractiveSeatMapWith3DZoom: StoryObj = {
     const [zoomed, setZoomed] = useState<string | null>(null);
     const [compare, setCompare] = useState<string[]>([]);
     const [hudHidden, setHudHidden] = useState(false);
+    const [selectionExpiresAt, setSelectionExpiresAt] = useState<number | null>(null);
+
+    useEffect(() => {
+      if (!selectionExpiresAt) return;
+      const timer = window.setInterval(() => {
+        if (Date.now() >= selectionExpiresAt) {
+          setSelected([]);
+          setZoomed(null);
+          setSelectionExpiresAt(null);
+        }
+      }, 1000);
+      return () => window.clearInterval(timer);
+    }, [selectionExpiresAt]);
 
     const handleSelectSeat = (seatId: string) => {
+      if (seatId === zoomed) {
+        setSelected([]);
+        setZoomed(null);
+        setSelectionExpiresAt(null);
+        return;
+      }
       if (!offer.seatMap) return;
       const block = pickContiguousFromSeed(offer.seatMap, seatId, 2);
       if (!block.length) return;
       setSelected(block);
       setZoomed(block[Math.floor(block.length / 2)]);
+      setSelectionExpiresAt((current) => current && current > Date.now() ? current : Date.now() + 10 * 60 * 1000);
     };
 
     const handlePickBest = () => {
@@ -51,6 +71,7 @@ export const InteractiveSeatMapWith3DZoom: StoryObj = {
       if (!best) return;
       setSelected(best.seatIds);
       setZoomed(best.seatIds[Math.floor(best.seatIds.length / 2)]);
+      setSelectionExpiresAt((current) => current && current > Date.now() ? current : Date.now() + 10 * 60 * 1000);
     };
 
     const handleToggleCompare = (seatId: string) => {
@@ -64,6 +85,7 @@ export const InteractiveSeatMapWith3DZoom: StoryObj = {
           offer={offer}
           partySize={2}
           selectedSeatIds={selected}
+          selectionExpiresAt={selectionExpiresAt}
           zoomedSeatId={zoomed}
           compareSeatIds={compare}
           onSelectSeat={handleSelectSeat}
@@ -80,6 +102,7 @@ export const InteractiveSeatMapWith3DZoom: StoryObj = {
             offer={offer}
             partySize={2}
             selectedSeatIds={selected}
+            selectionExpiresAt={selectionExpiresAt}
             zoomedSeatId={zoomed}
             compareSeatIds={compare}
             hudHidden={hudHidden}

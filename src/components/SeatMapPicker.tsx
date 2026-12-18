@@ -6,7 +6,7 @@ import Typography from '@mui/material/Typography';
 import { useMemo } from 'react';
 import { scoreSeatCell } from '../../shared/scoring';
 import type { AggregatedOccurrence, ProviderOffer, SourceRef } from '../data/sources';
-import { SourceButton } from './AvailabilityChip';
+import { SeatSelectionTimer } from './SeatSelectionTimer';
 import { SeatGrid2D } from './SeatGrid2D';
 import { SourcePill } from './SourcePill';
 
@@ -17,6 +17,8 @@ interface Props {
   selectedSeatIds: string[];
   zoomedSeatId: string | null;
   compareSeatIds?: string[];
+  selectionExpiresAt?: number | null;
+  selectionExpired?: boolean;
   watching?: boolean;
   onSelectSeat: (seatId: string) => void;
   onPickBest: () => void;
@@ -26,8 +28,7 @@ interface Props {
 }
 
 /**
- * Simple, fast 2D seat picker shown inline in the Finder (zero 3D/WebGL loaded until you pick a seat).
- * Tapping any open seat (or "Best N in 3D") immediately launches the full-viewport 70/30 Split 3D Studio.
+ * Cinema-style 2D seat picker. Picking a seat opens the persistent 70/30 3D studio.
  */
 export function SeatMapPicker({
   occurrence,
@@ -36,6 +37,8 @@ export function SeatMapPicker({
   selectedSeatIds,
   zoomedSeatId,
   compareSeatIds = [],
+  selectionExpiresAt = null,
+  selectionExpired = false,
   watching = false,
   onSelectSeat,
   onPickBest,
@@ -62,13 +65,13 @@ export function SeatMapPicker({
   const activeSeat = useMemo(() => {
     if (!grid) return null;
     const id = zoomedSeatId ?? selectedSeatIds[0];
-    return id ? grid.cells.find((c) => c.id === id) ?? null : null;
+    return id ? grid.cells.find((cell) => cell.id === id) ?? null : null;
   }, [grid, zoomedSeatId, selectedSeatIds]);
 
-  const activeScore = useMemo(() => {
-    if (!grid || !activeSeat) return null;
-    return scoreSeatCell(activeSeat, grid.rows, grid.cols);
-  }, [grid, activeSeat]);
+  const activeScore = useMemo(
+    () => (grid && activeSeat ? scoreSeatCell(activeSeat, grid.rows, grid.cols) : null),
+    [grid, activeSeat],
+  );
 
   if (!grid || !summary) {
     return (
@@ -78,88 +81,164 @@ export function SeatMapPicker({
             <Typography variant="subtitle2">Seat-level map not published by this source</Typography>
             <SourcePill source={offer.source} />
           </Box>
-          <SourceButton source={offer.source} action="Check seats on" />
+          <Button component="a" href={offer.bookingUrl} target="_blank" rel="noopener noreferrer" variant="outlined">
+            Check seats on {offer.source.label}
+          </Button>
         </Box>
       </Paper>
     );
   }
 
-  const selectedLabel = selectedSeatIds.length
-    ? `${selectedSeatIds.join(', ')} (${selectedSeatIds.length} ${selectedSeatIds.length === 1 ? 'seat' : 'seats'})`
-    : 'Tap any open seat to launch its first-person 3D & VR/MR view';
+  const start = new Date(occurrence.startsAtLocal);
+  const dateLabel = start.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+  const timeLabel = start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const selectedCells = grid.cells.filter((cell) => selectedSeatIds.includes(cell.id));
+  const hasEstimate =
+    selectedCells.length > 0 &&
+    (offer.minPrice != null || selectedCells.every((cell) => cell.price != null));
+  const estimatedTotal = hasEstimate
+    ? selectedCells.reduce((total, cell) => total + (cell.price ?? offer.minPrice ?? 0), 0)
+    : null;
 
   return (
     <Paper
       variant="outlined"
-      className="bs-glass-panel"
+      className="bs-glass-panel bs-ticket-picker"
       data-testid="seat-map-picker"
-      sx={{ mt: 2, p: { xs: 1.5, sm: 2.25 }, borderRadius: 3, bgcolor: 'background.default', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}
+      sx={{ mt: 2, borderRadius: 3, minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}
     >
-      {/* Header */}
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1.25, flexWrap: 'wrap', mb: 1.5 }}>
-        <Box>
-          <Typography variant="subtitle1" sx={{ fontFamily: 'var(--font-display)', fontWeight: 700 }}>
-            {occurrence.venue.name} · {new Date(occurrence.startsAtLocal).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
-          </Typography>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mt: 0.25 }}>
-            <Typography variant="body2" color="text.secondary">
-              {summary.openSeats} of {summary.totalSeats} open · {summary.blocksAvailable}{' '}
-              {summary.blocksAvailable === 1 ? 'block' : 'blocks'} for {partySize}
+      <div className="bs-ticket-header">
+        <div className="bs-ticket-event">
+          <div className="bs-ticket-event-mark" aria-hidden="true">{occurrence.category === 'movie' ? '▶' : '✦'}</div>
+          <div className="bs-ticket-event-copy">
+            <Typography component="h2" variant="h6" className="bs-ticket-title">
+              {occurrence.title}
             </Typography>
-            <SourcePill source={offer.source} />
-          </Box>
-        </Box>
-        <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', alignItems: 'center' }}>
-          {summary.bestBlock && (
-            <Button variant="contained" size="small" onClick={onPickBest} data-testid="pick-best-3d">
-              Best {partySize} in 3D
-            </Button>
-          )}
-          {onToggleWatchlist && (
-            <Button size="small" variant="outlined" onClick={onToggleWatchlist} aria-pressed={watching} sx={{ borderColor: 'divider' }}>
-              {watching ? 'Watching ★' : 'Watch'}
-            </Button>
-          )}
-          <Button variant="text" size="small" onClick={onClose}>
+            <div className="bs-ticket-event-meta">
+              <span>{occurrence.venue.name}</span>
+              {occurrence.formatTags.length > 0 && <span>{occurrence.formatTags.join(' · ')}</span>}
+              <SourcePill source={offer.source} />
+            </div>
+          </div>
+          <Button
+            variant="text"
+            size="small"
+            onClick={onClose}
+            aria-label="Close seat picker"
+            className="bs-ticket-close"
+          >
             Close
           </Button>
-        </Box>
-      </Box>
+        </div>
+        <div className="bs-ticket-showtime-row">
+          <div>
+            <span className="bs-ticket-eyebrow">Select seats</span>
+            <span className="bs-ticket-seat-count">
+              {selectedSeatIds.length ? `${selectedSeatIds.length} selected` : `${partySize} ${partySize === 1 ? 'ticket' : 'tickets'}`}
+            </span>
+          </div>
+          <div className="bs-ticket-showtime" aria-label={`${dateLabel} at ${timeLabel}`}>
+            <span className="bs-ticket-eyebrow">{dateLabel}</span>
+            <strong>{timeLabel}</strong>
+          </div>
+        </div>
+      </div>
 
-      {summary.onlyPoorSeatsLeft && (
-        <Alert severity="warning" sx={{ mb: 1.5 }}>
-          Open seats remain, but only in the front row or isolated singles for a party of {partySize}.
-        </Alert>
-      )}
-
-      {/* Simple 2D interactive seat grid — zero 3D loaded until a seat is selected */}
-      <SeatGrid2D
-        grid={grid}
-        selectedSeatIds={selectedSeatIds}
-        compareSeatIds={compareSeatIds}
-        onSelectSeat={onSelectSeat}
-      />
-
-      {/* Bottom selection summary + direct booking handoff */}
-      <Box sx={{ mt: 1.5, pt: 1.25, borderTop: '1px solid', borderColor: 'divider', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
-        <Box>
-          <Typography variant="body2" sx={{ fontWeight: 600 }}>
-            {selectedLabel}
-          </Typography>
-          {activeScore && (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap', mt: 0.25 }}>
-              <Typography variant="caption" color="text.secondary">
-                Sightline {activeScore.score}/100 · {activeScore.reason}
+      <div className="bs-ticket-layout">
+        <section className="bs-ticket-map-panel" aria-label="Choose your seats">
+          <div className="bs-ticket-map-heading">
+            <div>
+              <Typography component="h3" variant="subtitle1" className="bs-ticket-section-title">Choose your seats</Typography>
+              <Typography variant="body2" className="bs-ticket-muted">
+                {summary.openSeats} of {summary.totalSeats} open · {summary.blocksAvailable}{' '}
+                {summary.blocksAvailable === 1 ? 'group' : 'groups'} for {partySize}
               </Typography>
-              <SourcePill source={estimateSource} showFreshness={false} />
-            </Box>
+            </div>
+            <div className="bs-ticket-map-actions">
+              {summary.bestBlock && (
+                <Button variant="outlined" size="small" onClick={onPickBest} data-testid="pick-best-3d">
+                  Best {partySize}
+                </Button>
+              )}
+              {onToggleWatchlist && (
+                <Button size="small" variant="text" onClick={onToggleWatchlist} aria-pressed={watching}>
+                  {watching ? 'Watching ★' : 'Watch'}
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {selectionExpired && (
+            <Alert severity="info" sx={{ mb: 1.5 }} data-testid="selection-expired">
+              Your seat-selection timer ended. Choose seats again to continue.
+            </Alert>
           )}
-        </Box>
-        <SourceButton
-          source={offer.source}
-          action={selectedSeatIds.length ? `Book ${selectedSeatIds.join(', ')} on` : 'Book seats on'}
-        />
-      </Box>
+          {summary.onlyPoorSeatsLeft && (
+            <Alert severity="warning" sx={{ mb: 1.5 }}>
+              Open seats remain, but only in the front row or isolated singles for a party of {partySize}.
+            </Alert>
+          )}
+
+          <div className="bs-ticket-map-well">
+            <SeatGrid2D
+              grid={grid}
+              selectedSeatIds={selectedSeatIds}
+              compareSeatIds={compareSeatIds}
+              onSelectSeat={onSelectSeat}
+            />
+          </div>
+          <div className="bs-ticket-map-footer">
+            {activeScore && (
+              <div className="bs-ticket-sightline">
+                Sightline <strong>{activeScore.score}/100</strong> · {activeScore.reason}
+                <SourcePill source={estimateSource} showFreshness={false} />
+              </div>
+            )}
+          </div>
+        </section>
+
+        <aside className="bs-ticket-summary" aria-label="Seat selection summary">
+          <div>
+            <span className="bs-ticket-eyebrow">Your selection</span>
+            <Typography component="h3" variant="h6" className="bs-ticket-section-title">Tickets</Typography>
+            <p className="bs-ticket-selected">
+              {selectedSeatIds.length ? selectedSeatIds.join(' · ') : 'Choose seats from the map'}
+            </p>
+            <p className="bs-ticket-party">
+              {selectedSeatIds.length
+                ? `${selectedSeatIds.length} of ${partySize} requested ${partySize === 1 ? 'seat' : 'seats'} selected`
+                : `Looking for ${partySize} ${partySize === 1 ? 'seat' : 'seats'} together`}
+            </p>
+          </div>
+
+          <div className="bs-ticket-total">
+            <span>Estimated total</span>
+            <strong>{estimatedTotal == null ? '—' : `$${estimatedTotal.toFixed(2)}`}</strong>
+            {estimatedTotal != null && (
+              <small>
+                {offer.priceBasis === 'all_in' ? 'Provider-listed estimate' : 'Provider price; fees may apply'}
+              </small>
+            )}
+          </div>
+
+          <SeatSelectionTimer expiresAt={selectionExpiresAt} />
+          <Button
+            component="a"
+            href={offer.bookingUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            variant="contained"
+            disabled={selectedSeatIds.length === 0}
+            className="bs-ticket-continue"
+            data-testid="continue-to-provider"
+          >
+            Continue to {offer.source.label}
+          </Button>
+          <p className="bs-ticket-provider-note">
+            Final seat availability and pricing are confirmed by {offer.source.label}.
+          </p>
+        </aside>
+      </div>
     </Paper>
   );
 }

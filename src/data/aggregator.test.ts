@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildAustinDemoResponse, buildDemoSeatMap } from '../../shared/demoData';
 import { analyzeSeatMap, pickContiguousFromSeed, statusFromSeatSummary } from '../../shared/scoring';
 import { filterAndSortOccurrences, useAggregatorStore } from '../aggregatorStore';
@@ -83,5 +83,40 @@ describe('cross-source deduplication & store select-to-zoom', () => {
     expect(after.zoomedSeatId).toBe(openSeat.id);
     after.exitSeatZoom();
     expect(useAggregatorStore.getState().zoomedSeatId).toBeNull();
+  });
+
+  it('clears the selection and returns to 2D when the active seat is selected again', () => {
+    const st = useAggregatorStore.getState();
+    st.openOccurrence('dune-thu-mueller-1900', 'alamo');
+    const occ = useAggregatorStore.getState().response.occurrences.find((o) => o.id === 'dune-thu-mueller-1900')!;
+    const openSeat = occ.offers[0].seatMap!.cells.find((c) => c.state === 'open')!;
+    useAggregatorStore.getState().selectSeat(openSeat.id);
+    expect(useAggregatorStore.getState().selectionExpiresAt).not.toBeNull();
+
+    useAggregatorStore.getState().selectSeat(openSeat.id);
+
+    const after = useAggregatorStore.getState();
+    expect(after.selectedSeatIds).toEqual([]);
+    expect(after.zoomedSeatId).toBeNull();
+    expect(after.selectionExpiresAt).toBeNull();
+  });
+
+  it('expires the local selection and restores the 2D view without claiming a provider hold', () => {
+    const st = useAggregatorStore.getState();
+    st.openOccurrence('dune-thu-mueller-1900', 'alamo');
+    const occ = useAggregatorStore.getState().response.occurrences.find((o) => o.id === 'dune-thu-mueller-1900')!;
+    const openSeat = occ.offers[0].seatMap!.cells.find((c) => c.state === 'open')!;
+    useAggregatorStore.getState().selectSeat(openSeat.id);
+    const expiry = useAggregatorStore.getState().selectionExpiresAt!;
+    vi.spyOn(Date, 'now').mockReturnValue(expiry + 1);
+
+    useAggregatorStore.getState().expireSeatSelection();
+
+    const after = useAggregatorStore.getState();
+    expect(after.selectedSeatIds).toEqual([]);
+    expect(after.zoomedSeatId).toBeNull();
+    expect(after.selectionExpiresAt).toBeNull();
+    expect(after.selectionExpired).toBe(true);
+    vi.restoreAllMocks();
   });
 });

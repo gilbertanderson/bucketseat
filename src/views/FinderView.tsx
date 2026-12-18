@@ -64,6 +64,8 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
   const activeOccurrenceId = useAggregatorStore((s) => s.activeOccurrenceId);
   const activeOfferId = useAggregatorStore((s) => s.activeOfferId);
   const selectedSeatIds = useAggregatorStore((s) => s.selectedSeatIds);
+  const selectionExpiresAt = useAggregatorStore((s) => s.selectionExpiresAt);
+  const selectionExpired = useAggregatorStore((s) => s.selectionExpired);
   const zoomedSeatId = useAggregatorStore((s) => s.zoomedSeatId);
   const compareSeatIds = useAggregatorStore((s) => s.compareSeatIds);
   const hudHidden = useAggregatorStore((s) => s.hudHidden);
@@ -81,6 +83,7 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
   const selectSeat = useAggregatorStore((s) => s.selectSeat);
   const pickBestSeats = useAggregatorStore((s) => s.pickBestSeats);
   const exitSeatZoom = useAggregatorStore((s) => s.exitSeatZoom);
+  const expireSeatSelection = useAggregatorStore((s) => s.expireSeatSelection);
   const toggleCompareSeat = useAggregatorStore((s) => s.toggleCompareSeat);
   const setHudHidden = useAggregatorStore((s) => s.setHudHidden);
   const toggleWatchlist = useAggregatorStore((s) => s.toggleWatchlist);
@@ -151,6 +154,15 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
   useEffect(() => {
     void search();
   }, [search]);
+
+  useEffect(() => {
+    if (!selectionExpiresAt) return;
+    const timeout = window.setTimeout(
+      expireSeatSelection,
+      Math.max(0, selectionExpiresAt - Date.now()),
+    );
+    return () => window.clearTimeout(timeout);
+  }, [selectionExpiresAt, expireSeatSelection]);
 
   const filtered = useMemo(
     () => filterAndSortOccurrences(response.occurrences, query, sortBy),
@@ -568,6 +580,8 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
             activeOccurrenceId={activeOccurrenceId}
             activeOfferId={activeOfferId}
             selectedSeatIds={selectedSeatIds}
+            selectionExpiresAt={selectionExpiresAt}
+            selectionExpired={selectionExpired}
             zoomedSeatId={zoomedSeatId}
             watchlistIds={watchlistIds}
             onOpenOccurrence={openOccurrence}
@@ -595,6 +609,8 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
                 activeOccurrenceId={activeOccurrenceId}
                 activeOfferId={activeOfferId}
                 selectedSeatIds={selectedSeatIds}
+                selectionExpiresAt={selectionExpiresAt}
+                selectionExpired={selectionExpired}
                 zoomedSeatId={zoomedSeatId}
                 compareSeatIds={compareSeatIds}
                 watchlistIds={watchlistIds}
@@ -632,6 +648,7 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
           offer={activeStudioTarget.offer}
           partySize={query.partySize}
           selectedSeatIds={selectedSeatIds}
+          selectionExpiresAt={selectionExpiresAt}
           zoomedSeatId={activeStudioTarget.zoomedSeatId}
           compareSeatIds={compareSeatIds}
           hudHidden={hudHidden}

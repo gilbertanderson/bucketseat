@@ -11,6 +11,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { scoreSeatCell } from '../../shared/scoring';
 import type { AggregatedOccurrence, ProviderOffer } from '../data/sources';
 import { ArrowLeftIcon } from './HorizonIcons';
+import { SeatSelectionTimer } from './SeatSelectionTimer';
 import { SeatGrid2D } from './SeatGrid2D';
 import { SourcePill } from './SourcePill';
 
@@ -21,6 +22,7 @@ interface Props {
   offer: ProviderOffer;
   partySize: number;
   selectedSeatIds: string[];
+  selectionExpiresAt?: number | null;
   zoomedSeatId: string;
   compareSeatIds: string[];
   hudHidden: boolean;
@@ -43,6 +45,7 @@ export function SplitSeatStudio({
   offer,
   partySize,
   selectedSeatIds,
+  selectionExpiresAt = null,
   zoomedSeatId,
   compareSeatIds,
   hudHidden,
@@ -296,6 +299,7 @@ export function SplitSeatStudio({
               </Typography>
             )}
           </Box>
+          <SeatSelectionTimer expiresAt={selectionExpiresAt} />
           <Button
             fullWidth
             variant="contained"
