@@ -17,8 +17,6 @@ interface Props {
   selectedSeatIds: string[];
   zoomedSeatId: string | null;
   compareSeatIds?: string[];
-  selectionExpiresAt?: number | null;
-  selectionExpired?: boolean;
   watching?: boolean;
   onSelectSeat: (seatId: string) => void;
   onPickBest: () => void;
@@ -37,8 +35,6 @@ export function SeatMapPicker({
   selectedSeatIds,
   zoomedSeatId,
   compareSeatIds = [],
-  selectionExpiresAt = null,
-  selectionExpired = false,
   watching = false,
   onSelectSeat,
   onPickBest,
@@ -168,9 +164,9 @@ export function SeatMapPicker({
             </div>
           </div>
 
-          {selectionExpired && (
-            <Alert severity="info" sx={{ mb: 1.5 }} data-testid="selection-expired">
-              Your seat-selection timer ended. Choose seats again to continue.
+          {summary.openSeats === 0 && (
+            <Alert severity="info" sx={{ mb: 1.5 }} data-testid="no-available-seats">
+              No seats are currently available.
             </Alert>
           )}
           {summary.onlyPoorSeatsLeft && (
@@ -209,6 +205,10 @@ export function SeatMapPicker({
                 ? `${selectedSeatIds.length} of ${partySize} requested ${partySize === 1 ? 'seat' : 'seats'} selected`
                 : `Looking for ${partySize} ${partySize === 1 ? 'seat' : 'seats'} together`}
             </p>
+            <div className="bs-ticket-source">
+              <span className="bs-ticket-eyebrow">Seat map source</span>
+              <SourcePill source={offer.source} showFreshness={false} />
+            </div>
           </div>
 
           <div className="bs-ticket-total">
@@ -221,7 +221,7 @@ export function SeatMapPicker({
             )}
           </div>
 
-          <SeatSelectionTimer expiresAt={selectionExpiresAt} />
+          <SeatSelectionTimer />
           <Button
             component="a"
             href={offer.bookingUrl}

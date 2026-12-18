@@ -956,6 +956,18 @@ body {
   line-height: 1.45;
 }
 
+.bs-ticket-source,
+.bs-studio-seat-source {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.bs-studio-seat-source {
+  margin-top: 0;
+}
+
 .bs-ticket-total {
   display: grid;
   grid-template-columns: 1fr auto;

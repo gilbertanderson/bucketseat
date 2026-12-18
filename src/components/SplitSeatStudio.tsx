@@ -22,7 +22,6 @@ interface Props {
   offer: ProviderOffer;
   partySize: number;
   selectedSeatIds: string[];
-  selectionExpiresAt?: number | null;
   zoomedSeatId: string;
   compareSeatIds: string[];
   hudHidden: boolean;
@@ -45,7 +44,6 @@ export function SplitSeatStudio({
   offer,
   partySize,
   selectedSeatIds,
-  selectionExpiresAt = null,
   zoomedSeatId,
   compareSeatIds,
   hudHidden,
@@ -299,7 +297,11 @@ export function SplitSeatStudio({
               </Typography>
             )}
           </Box>
-          <SeatSelectionTimer expiresAt={selectionExpiresAt} />
+          <div className="bs-studio-seat-source">
+            <Typography variant="caption" color="text.secondary">Seat map source</Typography>
+            <SourcePill source={offer.source} showFreshness={false} />
+          </div>
+          <SeatSelectionTimer />
           <Button
             fullWidth
             variant="contained"

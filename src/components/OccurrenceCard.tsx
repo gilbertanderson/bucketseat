@@ -20,8 +20,6 @@ interface Props {
   activeOccurrenceId: string | null;
   activeOfferId: string | null;
   selectedSeatIds: string[];
-  selectionExpiresAt?: number | null;
-  selectionExpired?: boolean;
   zoomedSeatId: string | null;
   compareSeatIds?: string[];
   watchlistIds: string[];
@@ -73,8 +71,6 @@ export function OccurrenceCard({
   activeOccurrenceId,
   activeOfferId,
   selectedSeatIds,
-  selectionExpiresAt = null,
-  selectionExpired = false,
   zoomedSeatId,
   compareSeatIds = [],
   watchlistIds,
@@ -279,8 +275,6 @@ export function OccurrenceCard({
             offer={activeOffer}
             partySize={partySize}
             selectedSeatIds={selectedSeatIds}
-            selectionExpiresAt={selectionExpiresAt}
-            selectionExpired={selectionExpired}
             zoomedSeatId={zoomedSeatId}
             compareSeatIds={compareSeatIds}
             watching={watchlistIds.includes(activeOcc.id)}

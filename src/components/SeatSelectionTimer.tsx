@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
-import { SEAT_SELECTION_TTL_MS } from '../aggregatorStore';
 
 interface Props {
-  expiresAt: number | null;
+  providerHoldExpiresAt?: number | null;
 }
 
 function formatTime(seconds: number): string {
@@ -11,26 +10,26 @@ function formatTime(seconds: number): string {
   return `${String(minutes).padStart(2, '0')}:${String(remainingSeconds).padStart(2, '0')}`;
 }
 
-export function SeatSelectionTimer({ expiresAt }: Props) {
+export function SeatSelectionTimer({ providerHoldExpiresAt = null }: Props) {
   const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
-    if (!expiresAt) return;
+    if (!providerHoldExpiresAt) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [expiresAt]);
+  }, [providerHoldExpiresAt]);
 
-  if (!expiresAt) {
+  if (!providerHoldExpiresAt) {
     return (
       <div className="bs-selection-timer bs-selection-timer-idle" data-testid="seat-selection-timer">
         <span className="bs-selection-timer-dot" aria-hidden="true" />
-        <span>10-minute selection window starts when you choose a seat</span>
+        <span>Countdown appears only after the ticket provider confirms a hold</span>
       </div>
     );
   }
 
-  const secondsLeft = Math.max(0, Math.ceil((expiresAt - now) / 1000));
-  const urgent = secondsLeft <= Math.floor(SEAT_SELECTION_TTL_MS / 1000 / 5);
+  const secondsLeft = Math.max(0, Math.ceil((providerHoldExpiresAt - now) / 1000));
+  const urgent = secondsLeft <= 60;
   const label = `${formatTime(secondsLeft)} remaining`;
 
   return (
@@ -40,7 +39,7 @@ export function SeatSelectionTimer({ expiresAt }: Props) {
       data-seconds-left={secondsLeft}
     >
       <span className="bs-selection-timer-dot" aria-hidden="true" />
-      <span>Selection expires</span>
+      <span>Provider hold expires</span>
       <span className="bs-selection-timer-value" role="timer" aria-label={label}>{formatTime(secondsLeft)}</span>
     </div>
   );

@@ -64,6 +64,8 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     await expect(picker).toBeVisible();
     await expect(page.getByTestId('split-3d-studio')).toHaveCount(0);
     await expect(page.locator('canvas')).toHaveCount(0);
+    await expect(picker.locator('button.bs-seat-cell-unavailable').first()).toBeDisabled();
+    await expect(picker.getByText('Seat map source')).toBeVisible();
 
     // Selecting any open seat immediately launches the full-viewport 70/30 Split 3D Studio
     await picker.locator('button[data-seat-id]:not([disabled])').first().click();
@@ -120,7 +122,7 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
 
     const picker = page.getByTestId('seat-map-picker');
     await expect(picker.getByRole('heading', { name: 'Choose your seats' })).toBeVisible();
-    await expect(picker.getByTestId('seat-selection-timer')).toContainText('selection window starts');
+    await expect(picker.getByTestId('seat-selection-timer')).toContainText('provider confirms a hold');
     await expect(picker.getByTestId('continue-to-provider')).toBeDisabled();
 
     const seat = picker.locator('button[data-seat-id]:not([disabled])').first();
@@ -131,13 +133,15 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     const studio = page.getByTestId('split-3d-studio');
     await expect(studio).toBeVisible();
     await expect(studio.locator('.bs-studio-dock [role="grid"]')).toBeVisible();
-    await expect(studio.getByTestId('seat-selection-timer')).toHaveAttribute('data-seconds-left', /^\d+$/);
+    await expect(studio.getByTestId('seat-selection-timer')).toContainText('provider confirms a hold');
+    await expect(studio.getByText('Seat map source')).toBeVisible();
     await expect(studio.locator(`.bs-studio-dock button[data-seat-id="${seatId}"]`)).toHaveAttribute('aria-pressed', 'true');
 
     await studio.locator(`.bs-studio-dock button[data-seat-id="${seatId}"]`).click();
     await expect(page.getByTestId('split-3d-studio')).toHaveCount(0);
     await expect(picker).toBeVisible();
-    await expect(picker.getByTestId('seat-selection-timer')).toContainText('selection window starts');
+    await expect(picker.getByTestId('seat-selection-timer')).toContainText('provider confirms a hold');
+    await expect(picker.getByText('Seat map source')).toBeVisible();
     await expect(picker.getByTestId('continue-to-provider')).toBeDisabled();
   });
 
