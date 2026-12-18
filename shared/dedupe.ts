@@ -27,8 +27,18 @@ function haversineMiles(lat1: number, lng1: number, lat2: number, lng2: number):
 
 function sameEvent(a: AggregatedOccurrence, b: AggregatedOccurrence): boolean {
   if (a.category !== b.category) return false;
-  const timeDiffMin = Math.abs(Date.parse(a.startsAtUtc) - Date.parse(b.startsAtUtc)) / 60_000;
-  if (timeDiffMin > 35) return false;
+
+  // Match local showtime strings first. Search-grounding providers often emit
+  // timezone-less local times, while APIs provide UTC times; comparing both
+  // converted values can incorrectly split the same event.
+  const localA = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(a.startsAtLocal);
+  const localB = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(b.startsAtLocal);
+  if (localA && localB) {
+    if (localA[1] !== localB[1] || localA[2] !== localB[2]) return false;
+  } else {
+    const timeDiffMin = Math.abs(Date.parse(a.startsAtUtc) - Date.parse(b.startsAtUtc)) / 60_000;
+    if (timeDiffMin > 35) return false;
+  }
 
   const titleA = normalizeText(a.title);
   const titleB = normalizeText(b.title);

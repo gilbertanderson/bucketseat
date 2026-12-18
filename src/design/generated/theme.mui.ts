@@ -9,40 +9,40 @@
 export const themeOptionsLight = {
   "palette": {
     "primary": {
-      "main": "#0B63CE",
-      "hover": "#0B63CE",
-      "hoverContrast": "#FFFFFF"
+      "main": "#9A5A1A",
+      "hover": "#7A4515",
+      "hoverContrast": "#FFFDF7"
     },
     "secondary": {
-      "main": "#BF7300"
+      "main": "#C78A24"
     },
     "success": {
       "main": "#146C3F",
-      "contrastText": "#FFFFFF"
+      "contrastText": "#FFFDF7"
     },
     "error": {
       "main": "#A12626",
-      "contrastText": "#FFFFFF"
+      "contrastText": "#FFFDF7"
     },
     "warning": {
       "main": "#7A4A00",
-      "contrastText": "#FFFFFF"
+      "contrastText": "#FFFDF7"
     },
     "info": {
       "main": "#094FA6",
-      "contrastText": "#FFFFFF"
+      "contrastText": "#FFFDF7"
     },
     "background": {
-      "default": "#FAFAF7",
-      "paper": "#FFFFFF"
+      "default": "#F7F1E6",
+      "paper": "#FFFDF7"
     },
     "text": {
-      "primary": "#111214",
-      "secondary": "#5A5B55"
+      "primary": "#2F271B",
+      "secondary": "#75684F"
     },
-    "divider": "#DBDAD3",
+    "divider": "#D9CDB5",
     "action": {
-      "hover": "#EFEEE9"
+      "hover": "#EFE5D1"
     }
   },
   "typography": {
