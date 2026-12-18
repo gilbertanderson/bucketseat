@@ -161,6 +161,17 @@ export function SplitSeatStudio({
     >
       {/* ~70% First-person 3D / WebXR VR & Mixed Reality Stage */}
       <div className="bs-studio-stage">
+        <Button
+          variant="outlined"
+          size="small"
+          onClick={onCloseStudio}
+          aria-label="Back to search"
+          data-testid="studio-exit-btn"
+          className="bs-studio-exit"
+        >
+          <ArrowLeftIcon size={14} />
+          Back to search
+        </Button>
         <Suspense
           fallback={
             <Box sx={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', color: '#eef2fa' }}>
@@ -211,10 +222,11 @@ export function SplitSeatStudio({
               variant="outlined"
               onClick={onCloseStudio}
               data-testid="studio-back-btn"
+              aria-label="Back to search"
               sx={{ flexShrink: 0, minHeight: 36, px: 1.25, gap: 0.5, borderColor: 'divider', borderRadius: 99 }}
             >
               <ArrowLeftIcon size={14} />
-              2D Finder
+              Back to search
             </Button>
           </Box>
 

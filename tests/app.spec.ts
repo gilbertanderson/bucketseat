@@ -13,6 +13,12 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     await expect(page.locator('html')).toHaveAttribute('data-surface', 'editorial');
     // Zero 3D canvas mounted on initial 2D landing
     await expect(page.locator('canvas')).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: 'All' })).toHaveCount(0);
+    await expect(page.locator('[aria-label="Availability by day"]')).toBeHidden();
+    await page.getByTestId('toggle-filters').click();
+    await expect(page.getByRole('tab', { name: 'All' })).toBeVisible();
+    await expect(page.locator('[aria-label="Availability by day"]')).toBeVisible();
+    await page.getByTestId('toggle-filters').click();
 
     await expect(page.getByRole('heading', { name: 'Dune: Part Three' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Khruangbin' })).toBeVisible();
@@ -40,6 +46,13 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
 
     await page.reload();
     await expect(page.getByTestId('open-watchlist')).toContainText('1');
+    await page.getByTestId('toggle-theme').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect
+      .poll(() =>
+        page.getByTestId('finder-view').evaluate((element) => getComputedStyle(element).backgroundColor),
+      )
+      .toBe('rgb(23, 23, 27)');
     expect(errors).toEqual([]);
   });
 
@@ -99,6 +112,7 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     await expect(page.getByTestId('seat-map-picker')).toBeVisible();
 
     // Concert Arena 3D Studio works identically (Khruangbin at Moody Center)
+    await page.getByTestId('toggle-filters').click();
     await page.getByRole('tab', { name: 'Concerts' }).click();
     await page.getByRole('button', { name: 'Pick seats' }).first().click();
     await page.getByTestId('pick-best-3d').click();
@@ -143,6 +157,13 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     await expect(picker.getByTestId('seat-selection-timer')).toContainText('provider confirms a hold');
     await expect(picker.getByText('Seat map source')).toBeVisible();
     await expect(picker.getByTestId('continue-to-provider')).toBeDisabled();
+
+    await picker.locator('button[data-seat-id]:not([disabled])').first().click();
+    await expect(studio.getByTestId('studio-exit-btn')).toBeVisible();
+    await studio.getByTestId('studio-exit-btn').click();
+    await expect(studio).toHaveCount(0);
+    await expect(picker).toHaveCount(0);
+    await expect(page.getByTestId('finder-view')).toBeVisible();
   });
 
   test('mobile (390x844, touch): auto-enables translucent HUD, single-row header <= 66px, zero overflow, touch 70/30 Split 3D Studio', async ({
@@ -229,6 +250,7 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     page.on('pageerror', (e) => errors.push(e.message));
 
     await page.goto('/bucketseat/');
+    await page.getByTestId('toggle-filters').click();
     await page.getByTestId('toggle-mcp-inspector').click();
     await expect(page.getByTestId('live-url-inspector')).toBeVisible();
     await page.getByTestId('mcp-demo-cinema').click();
