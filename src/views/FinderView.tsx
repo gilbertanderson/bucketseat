@@ -85,8 +85,9 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
   const setHudHidden = useAggregatorStore((s) => s.setHudHidden);
   const toggleWatchlist = useAggregatorStore((s) => s.toggleWatchlist);
 
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [mcpOpen, setMcpOpen] = useState(() => consumeMcpLaunchParams().hadLaunchParams);
+  const [filtersOpen, setFiltersOpen] = useState(mcpOpen);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
   const [watchlistOpen, setWatchlistOpen] = useState(false);
   const [lastListMode, setLastListMode] = useState<'by_show' | 'by_venue'>('by_show');
   const [venueOpen, setVenueOpen] = useState(false);
@@ -345,50 +346,7 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
       </AppBar>
 
       <Container maxWidth="md" sx={{ pt: 2 }}>
-        {/* Compact category pills + Live URL (MCP) inspector toggle */}
-        <Box
-          sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, pb: 1.25, flexWrap: 'wrap' }}
-        >
-          <Box sx={{ display: 'flex', gap: 0.75, overflowX: 'auto', scrollbarWidth: 'none' }} role="tablist" aria-label="Event categories">
-            {CATEGORIES.map((c) => {
-              const active = query.category === c.value;
-              return (
-                <Chip
-                  key={c.value}
-                  role="tab"
-                  aria-selected={active}
-                  clickable
-                  label={c.label}
-                  color={active ? 'primary' : 'default'}
-                  variant={active ? 'filled' : 'outlined'}
-                  onClick={() => updateQuery({ category: c.value })}
-                  sx={{ minHeight: 36, px: 0.75, fontWeight: 600, borderRadius: 99 }}
-                />
-              );
-            })}
-          </Box>
-          <Chip
-            clickable
-            label="Live URL (MCP)"
-            color={mcpOpen ? 'primary' : 'default'}
-            variant={mcpOpen ? 'filled' : 'outlined'}
-            data-testid="toggle-mcp-inspector"
-            aria-expanded={mcpOpen}
-            onClick={() => setMcpOpen((v) => !v)}
-            sx={{ minHeight: 36, px: 0.75, fontWeight: 600, borderRadius: 99, fontFamily: 'var(--font-mono)', fontSize: 12 }}
-          />
-        </Box>
-
-        <Collapse in={mcpOpen} unmountOnExit>
-          <LiveUrlInspector
-            partySize={query.partySize}
-            onLoadedOccurrence={(occ) => {
-              injectLiveOccurrence(occ, true);
-            }}
-          />
-        </Collapse>
-
-        {/* Search plus first-class location and party-size controls; advanced filters stay collapsed. */}
+        {/* Keep the search and key view switcher visible; secondary controls live in Filters. */}
         <Paper variant="outlined" className="bs-glass-panel" sx={{ p: 1.25, mb: 1.75, borderRadius: 3 }}>
           <Box
             sx={{
@@ -443,12 +401,55 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
               }}
             >
               <SlidersIcon size={14} />
-              Filters ({activeFilterCount})
+              Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
             </Button>
           </Box>
 
           <Collapse in={filtersOpen}>
             <Box sx={{ pt: 1.75, mt: 1.5, borderTop: '1px solid', borderColor: 'divider', display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
+                <Box sx={{ display: 'flex', gap: 0.75, overflowX: 'auto', scrollbarWidth: 'none' }} role="tablist" aria-label="Event categories">
+                  {CATEGORIES.map((c) => {
+                    const active = query.category === c.value;
+                    return (
+                      <Chip
+                        key={c.value}
+                        role="tab"
+                        aria-selected={active}
+                        clickable
+                        label={c.label}
+                        color={active ? 'primary' : 'default'}
+                        variant={active ? 'filled' : 'outlined'}
+                        onClick={() => updateQuery({ category: c.value })}
+                        sx={{ minHeight: 36, px: 0.75, fontWeight: 600, borderRadius: 99 }}
+                      />
+                    );
+                  })}
+                </Box>
+                <Chip
+                  clickable
+                  label="Live URL"
+                  color={mcpOpen ? 'primary' : 'default'}
+                  variant={mcpOpen ? 'filled' : 'outlined'}
+                  data-testid="toggle-mcp-inspector"
+                  aria-expanded={mcpOpen}
+                  onClick={() => setMcpOpen((v) => !v)}
+                  sx={{ minHeight: 36, px: 0.75, fontWeight: 600, borderRadius: 99, fontFamily: 'var(--font-mono)', fontSize: 12 }}
+                />
+              </Box>
+              <Collapse in={mcpOpen} unmountOnExit>
+                <LiveUrlInspector
+                  partySize={query.partySize}
+                  onLoadedOccurrence={(occ) => {
+                    injectLiveOccurrence(occ, true);
+                  }}
+                />
+              </Collapse>
+              <DateHeatStrip
+                days={response.days}
+                selectedDateKey={query.dateKey}
+                onSelectDate={(dateKey) => updateQuery({ dateKey })}
+              />
               <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 1.25 }}>
                 <FormControl size="small">
                   <InputLabel id="radius-label">Radius</InputLabel>
@@ -532,19 +533,24 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
           </Collapse>
         </Paper>
 
-        {/* Flexible Google Flights-style date strip */}
-        <DateHeatStrip
-          days={response.days}
-          selectedDateKey={query.dateKey}
-          onSelectDate={(dateKey) => updateQuery({ dateKey })}
-        />
-
-        {/* Quiet single-line source health + result guidance */}
-        <SourceBar providers={response.providers} mode={response.mode} />
-
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-          Showing <strong>{filtered.length}</strong> {filtered.length === 1 ? 'option' : 'options'} · tap any available time, then pick a seat for 3D, VR &amp; MR
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1.5 }}>
+          <Typography variant="body2" color="text.secondary">
+            {filtered.length} {filtered.length === 1 ? 'option' : 'options'}
+          </Typography>
+          <Button
+            size="small"
+            variant="text"
+            onClick={() => setSourcesOpen((open) => !open)}
+            aria-expanded={sourcesOpen}
+            data-testid="toggle-sources"
+            sx={{ minHeight: 36, color: 'text.secondary' }}
+          >
+            Data sources
+          </Button>
+        </Box>
+        <Collapse in={sourcesOpen} unmountOnExit>
+          <SourceBar providers={response.providers} mode={response.mode} />
+        </Collapse>
 
         {filtered.length === 0 ? (
           <Alert

@@ -136,7 +136,7 @@ export const themeOptionsDark = {
       "contrastText": "#0E1020"
     },
     "background": {
-      "default": "#101113",
+      "default": "#17171B",
       "paper": "#1A1B1E"
     },
     "text": {
