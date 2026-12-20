@@ -50,7 +50,7 @@ React, TypeScript and Vite; React Three Fiber and drei for the 3D scene; @react-
 
 ## Design brief
 
-A calm box-office usher: clear and exact, never pushy. A dark plum hall lit from the stage, a warm amber accent, and Okabe-Ito price colors that stay distinct for color-blind visitors. Space Grotesk for display, Inter for text. 44 px touch targets, visible focus, and reduced motion respected throughout.
+A cinema ticketing surface: clear and exact, never pushy. Light browse pages use cool gray and white cards; seat maps and the 3D hall use charcoal. Scarlet marks primary actions. Okabe-Ito price colors stay distinct for color-blind visitors. Inter is the UI typeface. 44 px touch targets, visible focus, and reduced motion respected throughout.
 
 ## License
 

@@ -36,7 +36,8 @@ test.describe('Platform Guardrails — Self-Hosted Network, Meta VR Glasses (800
     await expect(viewer).toHaveAttribute('data-dollhouse', 'true');
     await page.getByTestId('studio-back-btn').click();
 
-    // Full 3D Concert Hall
+    // Full 3D Concert Hall. Category tabs live in the collapsed Filters panel.
+    await page.getByTestId('toggle-filters').click();
     await page.getByRole('tab', { name: 'Concerts' }).click();
     await page.getByRole('button', { name: 'Explore 3D Hall' }).first().click();
     await expect(page.getByTestId('immersive-venue')).toBeVisible();

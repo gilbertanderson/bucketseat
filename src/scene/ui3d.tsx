@@ -6,7 +6,7 @@ import { FONT } from './fonts';
 /** Flat 3D buttons and labels for VR panels. Big targets, high contrast, self-hosted fonts. */
 export function Btn({ label, onClick, w = 0.17, h = 0.05, active, disabled, ...group }: { label: string; onClick: () => void; w?: number; h?: number; active?: boolean; disabled?: boolean } & ThreeElements['group']) {
   const [hover, setHover] = useState(false);
-  const bg = disabled ? '#221e2b' : active ? '#E69F00' : hover ? '#433a5c' : '#2b2539';
+  const bg = disabled ? '#242428' : active ? '#E1062C' : hover ? '#3a3a3e' : '#1c1c1f';
   return (
     <group {...group}>
       <mesh
@@ -23,7 +23,7 @@ export function Btn({ label, onClick, w = 0.17, h = 0.05, active, disabled, ...g
         <planeGeometry args={[w, h]} />
         <meshBasicMaterial color={bg} toneMapped={false} />
       </mesh>
-      <Text font={FONT.strong} fontSize={Math.min(h * 0.4, 0.019)} maxWidth={w - 0.012} textAlign="center" color={active ? '#15111c' : disabled ? '#6d6680' : '#f4f1fa'} position={[0, 0, 0.002]} anchorX="center" anchorY="middle">
+      <Text font={FONT.strong} fontSize={Math.min(h * 0.4, 0.019)} maxWidth={w - 0.012} textAlign="center" color={active ? '#ffffff' : disabled ? '#8e8e93' : '#f5f5f7'} position={[0, 0, 0.002]} anchorX="center" anchorY="middle">
         {label}
       </Text>
     </group>

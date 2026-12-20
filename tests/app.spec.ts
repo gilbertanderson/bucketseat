@@ -52,7 +52,7 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
       .poll(() =>
         page.getByTestId('finder-view').evaluate((element) => getComputedStyle(element).backgroundColor),
       )
-      .toBe('rgb(23, 23, 27)');
+      .toBe('rgb(18, 18, 20)');
     expect(errors).toEqual([]);
   });
 

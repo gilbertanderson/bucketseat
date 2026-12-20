@@ -120,7 +120,7 @@ function Lounge() {
   const yawOf = (d: Vector3) => Math.atan2(d.x, -d.z);
   return (
     <group>
-      <color attach="background" args={['#0b0910']} />
+      <color attach="background" args={['#121214']} />
       <hemisphereLight args={['#9d93c4', '#0d0b12', 1.1]} />
       <pointLight position={[0, 2.4, -0.6]} intensity={6} distance={6} color="#ffe2b8" />
       <mesh rotation-x={-Math.PI / 2}>
