@@ -6,6 +6,8 @@ import { AudioListener, BackSide, Group, Mesh, MeshBasicMaterial, Vector3 } from
 import { EYE_HEIGHT, VENUE } from '../data/venue';
 import { useStore } from '../store';
 import { Screen } from './Hall';
+import { SeatLookRig } from './SeatLookRig';
+import { prefersDeviceMotionLook, requestSeatMotionPermission } from './seatLook';
 import { VenueScene } from './VenueScene';
 import { LoungePanel, SeatPanel, ShowPanels } from './VRPanels';
 import { createShowAudio } from './audio';
@@ -42,34 +44,17 @@ function FlatCamera() {
   const eventId = useStore((s) => s.eventId);
   useEffect(() => {
     const c = ref.current;
-    if (!c) return;
-    if (view === 'seat' && viewSeat != null) {
-      const s = VENUE.seats[viewSeat];
-      const eye = new Vector3(s.x, s.y + EYE_HEIGHT, s.z);
-      const f = VENUE.focus;
-      const dir = new Vector3(f.x, f.y + 0.8, f.z).sub(eye).normalize();
-      const t = eye.clone().addScaledVector(dir, 0.05);
-      c.minDistance = 0.01;
-      c.maxDistance = 0.06;
-      c.azimuthRotateSpeed = -0.35;
-      c.polarRotateSpeed = -0.35;
-      c.minPolarAngle = 0.4;
-      c.maxPolarAngle = 2.4;
-      c.truckSpeed = 0;
-      c.dollySpeed = 0;
-      c.setLookAt(eye.x, eye.y, eye.z, t.x, t.y, t.z, !reduced);
-    } else {
-      const o = VENUE.overview;
-      c.minDistance = o.minDistance;
-      c.maxDistance = o.maxDistance;
-      c.azimuthRotateSpeed = 1;
-      c.polarRotateSpeed = 1;
-      c.minPolarAngle = 0.15;
-      c.maxPolarAngle = 1.42;
-      c.truckSpeed = 1;
-      c.dollySpeed = 1;
-      c.setLookAt(...o.pos, ...o.target, !reduced);
-    }
+    if (!c || (view === 'seat' && viewSeat != null)) return;
+    const o = VENUE.overview;
+    c.minDistance = o.minDistance;
+    c.maxDistance = o.maxDistance;
+    c.azimuthRotateSpeed = 1;
+    c.polarRotateSpeed = 1;
+    c.minPolarAngle = 0.15;
+    c.maxPolarAngle = 1.42;
+    c.truckSpeed = 1;
+    c.dollySpeed = 1;
+    c.setLookAt(...o.pos, ...o.target, !reduced);
   }, [view, viewSeat, reduced, eventId]);
   useEffect(() => {
     const c = ref.current;
@@ -81,6 +66,18 @@ function FlatCamera() {
     const y = uiHidden || wide ? 0 : -off * 0.7;
     c.setFocalOffset(x, y, 0, !reduced);
   }, [view, uiHidden, reduced, eventId]);
+  if (view === 'seat' && viewSeat != null) {
+    const s = VENUE.seats[viewSeat];
+    const f = VENUE.focus;
+    return (
+      <SeatLookRig
+        eye={[s.x, s.y + EYE_HEIGHT, s.z]}
+        target={[f.x, f.y + 0.8, f.z]}
+        resetKey={`${eventId}:${viewSeat}`}
+        reducedMotion={reduced}
+      />
+    );
+  }
   return <CameraControls ref={ref} makeDefault smoothTime={0.6} />;
 }
 

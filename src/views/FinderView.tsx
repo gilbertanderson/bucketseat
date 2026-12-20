@@ -38,6 +38,7 @@ import { VenueMapView } from '../components/VenueMapView';
 import { WatchlistDrawer } from '../components/WatchlistDrawer';
 import type { VenueId } from '../data/venue';
 import { getMuiTheme } from '../design/muiTheme';
+import { prefersDeviceMotionLook, requestSeatMotionPermission } from '../scene/seatLook';
 import { useStore } from '../store';
 
 const ImmersiveVenue = lazy(() => import('../immersive/ImmersiveVenue'));
@@ -78,8 +79,16 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
   const openOccurrence = useAggregatorStore((s) => s.openOccurrence);
   const injectLiveOccurrence = useAggregatorStore((s) => s.injectLiveOccurrence);
   const closeOccurrence = useAggregatorStore((s) => s.closeOccurrence);
-  const selectSeat = useAggregatorStore((s) => s.selectSeat);
-  const pickBestSeats = useAggregatorStore((s) => s.pickBestSeats);
+  const selectSeatStore = useAggregatorStore((s) => s.selectSeat);
+  const selectSeat = (seatId: string) => {
+    if (prefersDeviceMotionLook()) void requestSeatMotionPermission();
+    selectSeatStore(seatId);
+  };
+  const pickBestSeatsStore = useAggregatorStore((s) => s.pickBestSeats);
+  const pickBestSeats = () => {
+    if (prefersDeviceMotionLook()) void requestSeatMotionPermission();
+    pickBestSeatsStore();
+  };
   const exitSeatZoom = useAggregatorStore((s) => s.exitSeatZoom);
   const toggleCompareSeat = useAggregatorStore((s) => s.toggleCompareSeat);
   const setHudHidden = useAggregatorStore((s) => s.setHudHidden);

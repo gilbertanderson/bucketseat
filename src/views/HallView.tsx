@@ -107,7 +107,7 @@ export default function HallView({ onOpenFinder }: Props) {
 
   return (
     <div className="hall-root" data-testid="hall-view">
-      <div id="stage">
+      <div id="stage" data-camera-host="">
         <Canvas dpr={quality === 'high' ? [1, 2] : 1} camera={{ fov: 50, near: 0.05, far: 400, position: [0, 24, 46] }} gl={{ antialias: true }}>
           <XR store={xrStore}>
             <World />
