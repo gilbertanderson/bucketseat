@@ -14,17 +14,17 @@
   padding: 0 22px;
   border: 0;
   border-radius: var(--radius-sm);
-  background: var(--color-text-primary);
-  color: var(--color-background-default);
-  font: 600 0.95rem var(--font-family);
+  background: #e1062c;
+  color: #ffffff;
+  font: 700 0.95rem var(--font-family);
   cursor: pointer;
   transition: background var(--motion-fast) var(--motion-ease);
 }
 
 @media (hover: hover) {
   .ds-primary:hover {
-    background: var(--color-primary-hover);
-    color: var(--color-primary-hover-contrast);
+    background: #b80524;
+    color: #ffffff;
   }
 }
 

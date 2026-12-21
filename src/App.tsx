@@ -31,8 +31,8 @@ export default function App() {
               minHeight: '100vh',
               display: 'grid',
               placeItems: 'center',
-              background: '#0b0910',
-              color: '#f4f1fa',
+              background: '#121214',
+              color: '#f5f5f7',
               fontFamily: 'Inter, system-ui, sans-serif',
             }}
           >

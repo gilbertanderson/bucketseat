@@ -98,7 +98,7 @@ export function LoungePanel() {
   return (
     <group>
       <PanelBg w={W} h={0.78} />
-      <Label position={[X0, 0.37, 0]} font={FONT.display} size={0.026} color="#E69F00">BUCKETSEAT</Label>
+      <Label position={[X0, 0.37, 0]} font={FONT.display} size={0.026} color="#E1062C">BUCKETSEAT</Label>
       <Label position={[X0 + 0.24, 0.366, 0]} size={0.013} color="#8d86a6">{`${VENUE_NAME} · fictional demo`}</Label>
       <Label position={[X0, 0.325, 0]} font={FONT.strong} size={0.022}>{ev.title}</Label>
       <Label position={[X0, 0.295, 0]} color="#b9b2cc" size={0.015}>{`${ev.kind} · ${ev.date} · doors ${ev.doors}`}</Label>
@@ -140,7 +140,7 @@ export function SeatPanel() {
   return (
     <group>
       <PanelBg w={W} h={0.6} />
-      <Label position={[X0, 0.28, 0]} font={FONT.display} size={0.022} color="#E69F00">YOUR VIEW</Label>
+      <Label position={[X0, 0.28, 0]} font={FONT.display} size={0.022} color="#E1062C">YOUR VIEW</Label>
       <SeatCard y={0.24} />
       <Label position={[X0, 0.12, 0]} color="#b9b2cc" size={0.014}>Live broadcast</Label>
       {FEEDS.map(([f, label], i) => (

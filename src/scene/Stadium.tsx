@@ -46,7 +46,7 @@ function fieldTexture(hue: number) {
     const x = X((yard / 50) * goal);
     g.fillRect(x - 0.06 * m, Y(-FIELD.halfW), 0.12 * m, FIELD.halfW * 2 * m);
     if (yard % 10 === 0 && Math.abs(yard) < 50) {
-      g.font = `700 ${1.8 * m}px "Space Grotesk", sans-serif`;
+      g.font = `700 ${1.8 * m}px Inter, sans-serif`;
       const label = String(50 - Math.abs(yard));
       // Numbers read upright from the nearer sideline, as on a real field.
       g.fillText(label, x, Y(FIELD.halfW - 8));
@@ -61,7 +61,7 @@ function fieldTexture(hue: number) {
     const x = X((yard / 50) * goal);
     for (const z of [-FIELD.halfW, -2.82, 2.82, FIELD.halfW]) g.fillRect(x - 0.05 * m, Y(z) - (z < 0 ? 0 : 0.6 * m), 0.1 * m, 0.6 * m);
   }
-  g.font = `800 ${4.2 * m}px "Space Grotesk", sans-serif`;
+  g.font = `800 ${4.2 * m}px Inter, sans-serif`;
   g.fillStyle = 'rgba(255,255,255,0.9)';
   for (const [side, name] of [[-1, 'STALLIONS'], [1, 'MARINERS']] as const) {
     g.save();

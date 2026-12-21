@@ -41,11 +41,11 @@
 .src-button {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-height: var(--size-touch); padding: 0 18px; border-radius: var(--radius-sm);
-  background: var(--color-text-primary); color: var(--color-background-default); text-decoration: none;
-  font: 600 14px/1 var(--font-family); white-space: nowrap;
+  background: #e1062c; color: #ffffff; text-decoration: none;
+  font: 700 14px/1 var(--font-family); white-space: nowrap;
   transition: background var(--motion-fast) var(--motion-ease);
 }
-@media (hover: hover) { .src-button:hover { background: var(--color-primary-hover); color: var(--color-primary-hover-contrast); } }
+@media (hover: hover) { .src-button:hover { background: #b80524; color: #ffffff; } }
 
 /* Availability chip: clean two-row or inline layout with generous padding so text NEVER clips on mobile. */
 .avail {

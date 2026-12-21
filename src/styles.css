@@ -1,17 +1,17 @@
 /* BucketSeat 3D Hall styles — strictly scoped to .hall-root so they never bleed into MUI or Showtime Finder.
-   DESIGN BRIEF: calm box-office usher, dark plum house (#0b0910), warm amber accent (#E69F00),
-   Okabe-Ito price tiers, Space Grotesk display + Inter body, 44px touch targets. */
+   DESIGN BRIEF: cinema ticketing chrome, charcoal house (#121214), scarlet accent (#E1062C),
+   Okabe-Ito price tiers, Inter throughout, 44px touch targets. */
 
 .hall-root {
-  --bg: #0b0910;
-  --panel: #14111ce8;
-  --line: #2d2740;
-  --ink: #f4f1fa;
-  --dim: #b2abc6;
-  --mute: #7d7593;
-  --accent: #e69f00;
-  --accent-ink: #1a1206;
-  --sky: #56b4e9;
+  --bg: #121214;
+  --panel: #1c1c1fe8;
+  --line: #2c2c30;
+  --ink: #f5f5f7;
+  --dim: #a1a1a6;
+  --mute: #8e8e93;
+  --accent: #e1062c;
+  --accent-ink: #ffffff;
+  --sky: #ff5a70;
   --held: #f0e442;
   --owned: #cc79a7;
   --r: 12px;
@@ -27,17 +27,17 @@
 .hall-root * { box-sizing: border-box; min-width: 0; }
 .hall-root #stage { position: fixed; inset: 0; }
 .hall-root #stage canvas { display: block; outline: none; touch-action: none; }
-.hall-root h1, .hall-root h2, .hall-root h3, .hall-root h4 { font-family: 'Space Grotesk', Inter, sans-serif; margin: 0; }
+.hall-root h1, .hall-root h2, .hall-root h3, .hall-root h4 { font-family: Inter, system-ui, sans-serif; margin: 0; }
 
 .hall-root button {
-  font: 600 14px Inter, sans-serif; color: var(--ink); background: #221d30; border: 1px solid var(--line);
-  border-radius: 10px; min-height: 44px; padding: 0 14px; cursor: pointer;
+  font: 700 14px Inter, sans-serif; color: var(--ink); background: #242428; border: 1px solid var(--line);
+  border-radius: 8px; min-height: 44px; padding: 0 14px; cursor: pointer;
 }
-.hall-root button:hover:not(:disabled) { border-color: #5b5078; }
+.hall-root button:hover:not(:disabled) { border-color: #636366; }
 .hall-root button:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
 .hall-root button:disabled { opacity: 0.45; cursor: not-allowed; }
 .hall-root button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-.hall-root button[aria-pressed='true'], .hall-root button[aria-selected='true'] { border-color: var(--accent); background: #2f2518; }
+.hall-root button[aria-pressed='true'], .hall-root button[aria-selected='true'] { border-color: var(--accent); background: #3a151c; }
 
 .hall-root header {
   position: fixed; left: 22px; top: 16px; max-width: calc(100% - 440px);
@@ -95,7 +95,7 @@
   scroll-snap-align: start; display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
   text-align: left; padding: 8px 10px; min-height: 56px;
 }
-.hall-root .ev-title { font: 700 14px 'Space Grotesk', sans-serif; }
+.hall-root .ev-title { font: 700 14px Inter, sans-serif; }
 .hall-root .ev-date { font-weight: 400; font-size: 11.5px; color: var(--dim); }
 .hall-root .scroll { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
 .hall-root .ev-kind { margin: 0; color: var(--dim); font-size: 13.5px; }
@@ -106,15 +106,15 @@
 .hall-root .group button { min-width: 44px; padding: 0; }
 .hall-root .group output { min-width: 22px; text-align: center; font-weight: 600; }
 .hall-root .group .best { margin-left: auto; padding: 0 14px; }
-.hall-root .card { background: #1b1726; border: 1px solid var(--line); border-radius: var(--r); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.hall-root .card { background: #1c1c1f; border: 1px solid var(--line); border-radius: var(--r); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .hall-root .card.empty p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; }
 .hall-root .card h3 { font-size: 16px; }
 .hall-root .card-head { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; }
 .hall-root .meta { margin: 2px 0 0; color: var(--dim); font-size: 13px; }
 .hall-root .reason { margin: 0; font-size: 14px; }
 .hall-root .score { text-align: right; min-width: 64px; }
-.hall-root .score-num { font: 700 26px/1 'Space Grotesk', sans-serif; color: var(--accent); }
-.hall-root .score-bar { height: 5px; background: #2a2438; border-radius: 3px; margin-top: 6px; overflow: hidden; }
+.hall-root .score-num { font: 700 26px/1 Inter, sans-serif; color: var(--accent); }
+.hall-root .score-bar { height: 5px; background: #2c2c30; border-radius: 3px; margin-top: 6px; overflow: hidden; }
 .hall-root .score-bar span { display: block; height: 100%; background: var(--accent); }
 .hall-root .row { display: flex; gap: 8px; flex-wrap: wrap; }
 .hall-root .row button { flex: 1; }
@@ -129,20 +129,20 @@
 .hall-root .cart .timer { color: var(--held); font-variant-numeric: tabular-nums; }
 .hall-root button.wide { width: 100%; }
 
-.hall-root .modal { position: fixed; inset: 0; background: #05040acc; display: grid; place-items: center; padding: 16px; z-index: 10; }
-.hall-root .sheet, .hall-root .ticket { width: min(440px, 100%); background: #17131f; border: 1px solid var(--line); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+.hall-root .modal { position: fixed; inset: 0; background: #0a0a0ccc; display: grid; place-items: center; padding: 16px; z-index: 10; }
+.hall-root .sheet, .hall-root .ticket { width: min(440px, 100%); background: #1c1c1f; border: 1px solid var(--line); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
 .hall-root .lines { list-style: none; margin: 0; padding: 0; font-size: 14px; }
 .hall-root .lines li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .hall-root .lines .total { font-weight: 700; border-bottom: 0; }
 .hall-root .demo-note { margin: 0; color: var(--mute); font-size: 12.5px; }
-.hall-root .ticket { position: relative; overflow: hidden; background: linear-gradient(160deg, #221a2f, #17131f 60%); border-color: #4a3d62; }
-.hall-root .watermark { position: absolute; right: -30px; top: 40px; transform: rotate(-24deg); font: 800 92px 'Space Grotesk', sans-serif; color: #ffffff0d; pointer-events: none; }
+.hall-root .ticket { position: relative; overflow: hidden; background: linear-gradient(160deg, #2a1216, #1c1c1f 60%); border-color: #5a2430; }
+.hall-root .watermark { position: absolute; right: -30px; top: 40px; transform: rotate(-24deg); font: 800 92px Inter, sans-serif; color: #ffffff0d; pointer-events: none; }
 .hall-root .tk-brand { margin: 0; font: 700 12px Inter, sans-serif; letter-spacing: 1.5px; color: var(--accent); }
 .hall-root .bars { display: flex; gap: 3px; height: 44px; align-items: stretch; }
-.hall-root .bars span { background: #e9e4f3; border-radius: 1px; }
+.hall-root .bars span { background: #f5f5f7; border-radius: 1px; }
 .hall-root .tk-no { margin: 0; font-variant-numeric: tabular-nums; color: var(--dim); }
 
-.hall-root .tip { position: fixed; pointer-events: none; background: #120f19f0; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; display: flex; flex-direction: column; z-index: 5; }
+.hall-root .tip { position: fixed; pointer-events: none; background: #1c1c1ff0; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; display: flex; flex-direction: column; z-index: 5; }
 .hall-root .tip span { color: var(--dim); }
 
 /* Hide UI: the hall gets the whole screen; one small control stays. */

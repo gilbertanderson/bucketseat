@@ -1,15 +1,15 @@
 /* Full-scale 3D Concert Hall / Arena / Stadium overlay, strictly scoped to .immersive with Meta Horizon OS slate glass. */
 .immersive {
   color-scheme: dark;
-  --bg: #14161e;
-  --panel: rgba(28, 31, 38, 0.84);
+  --bg: #121214;
+  --panel: rgba(28, 28, 31, 0.88);
   --line: rgba(255, 255, 255, 0.14);
-  --ink: #eef1f6;
-  --dim: #b6bfd0;
-  --mute: #8892a6;
-  --accent: #2b82f6;
-  --accent-ink: #f5f7fb;
-  --sky: #6cb2ff;
+  --ink: #f5f5f7;
+  --dim: #a1a1a6;
+  --mute: #8e8e93;
+  --accent: #e1062c;
+  --accent-ink: #ffffff;
+  --sky: #ff5a70;
   --held: #f0e442;
   --owned: #cc79a7;
   --r: 18px;
@@ -44,7 +44,7 @@
 .immersive h2,
 .immersive h3,
 .immersive h4 {
-  font-family: 'Space Grotesk', Inter, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
   margin: 0;
 }
 
@@ -84,7 +84,7 @@
 .immersive a.button.primary {
   background: var(--accent);
   color: var(--accent-ink);
-  border-color: rgba(158, 203, 255, 0.4);
+  border-color: rgba(255, 90, 112, 0.45);
 }
 
 .immersive button.mr-btn {
@@ -96,7 +96,7 @@
 .immersive button[aria-pressed='true'],
 .immersive button[aria-selected='true'] {
   border-color: var(--sky);
-  background: rgba(108, 178, 255, 0.26);
+  background: rgba(225, 6, 44, 0.28);
 }
 
 .immersive header {
@@ -350,7 +350,7 @@
 }
 
 .immersive .score-num {
-  font: 700 24px/1 'Space Grotesk', sans-serif;
+  font: 700 24px/1 Inter, sans-serif;
   color: var(--sky);
 }
 

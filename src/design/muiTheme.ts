@@ -3,6 +3,10 @@ import { themeOptionsDark, themeOptionsLight } from './generated/theme.mui';
 
 export type ColorMode = 'light' | 'dark';
 
+/** Scarlet CTA fill used in both schemes so white labels stay above 4.5:1. */
+const CTA = '#E1062C';
+const CTA_HOVER = '#B80524';
+
 function buildMuiTheme(mode: ColorMode): Theme {
   const generated = (mode === 'dark' ? themeOptionsDark : themeOptionsLight) as ThemeOptions;
   return createTheme({
@@ -12,7 +16,13 @@ function buildMuiTheme(mode: ColorMode): Theme {
       ...(generated.palette ?? {}),
     },
     shape: {
-      borderRadius: 4, // matches design/tokens.json radius.sm
+      borderRadius: 8, // matches design/tokens.json radius.sm
+    },
+    typography: {
+      ...(generated.typography ?? {}),
+      fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+      h6: { fontWeight: 700, letterSpacing: '-0.02em' },
+      button: { fontSize: '15px', fontWeight: 700, letterSpacing: '0.01em' },
     },
     components: {
       MuiButton: {
@@ -21,29 +31,29 @@ function buildMuiTheme(mode: ColorMode): Theme {
           root: {
             minHeight: 44, // WCAG 2.5.8 touch target from design/tokens.json size.touch
             textTransform: 'none',
-            fontWeight: 600,
-            borderRadius: 4,
+            fontWeight: 700,
+            borderRadius: 8,
           },
         },
         variants: [
           {
             props: { variant: 'contained', color: 'primary' },
-            style: ({ theme }) => ({
-              backgroundColor: theme.palette.text.primary,
-              color: theme.palette.background.default,
+            style: {
+              backgroundColor: CTA,
+              color: '#FFFFFF',
               '&:hover': {
-                backgroundColor: theme.palette.primary.main,
-                color: theme.palette.primary.contrastText,
+                backgroundColor: CTA_HOVER,
+                color: '#FFFFFF',
               },
-            }),
+            },
           },
         ],
       },
       MuiChip: {
         styleOverrides: {
           root: {
-            borderRadius: 4,
-            fontWeight: 500,
+            borderRadius: 8,
+            fontWeight: 600,
           },
         },
       },
@@ -53,10 +63,18 @@ function buildMuiTheme(mode: ColorMode): Theme {
             borderRadius: 12, // matches design/tokens.json radius.lg
             border: `1px solid ${theme.palette.divider}`,
             backgroundImage: 'none',
+            boxShadow: 'none',
           }),
         },
       },
       MuiPaper: {
+        styleOverrides: {
+          root: {
+            backgroundImage: 'none',
+          },
+        },
+      },
+      MuiAppBar: {
         styleOverrides: {
           root: {
             backgroundImage: 'none',
@@ -68,7 +86,7 @@ function buildMuiTheme(mode: ColorMode): Theme {
           root: {
             minHeight: 44,
             textTransform: 'none',
-            fontWeight: 600,
+            fontWeight: 700,
           },
         },
       },
@@ -78,6 +96,13 @@ function buildMuiTheme(mode: ColorMode): Theme {
             minHeight: 44,
             textTransform: 'none',
             fontWeight: 600,
+          },
+        },
+      },
+      MuiOutlinedInput: {
+        styleOverrides: {
+          root: {
+            borderRadius: 8,
           },
         },
       },

@@ -56,7 +56,7 @@ export const AUDITORIUM_PRESETS: Record<AuditoriumPresetId, AuditoriumPreset> = 
     idealDepthRatio: 0.6,
     seatW: 0.84,
     seatD: 0.72,
-    accentColor: '#e69f00',
+    accentColor: '#e1062c',
   },
   standard_stadium: {
     id: 'standard_stadium',

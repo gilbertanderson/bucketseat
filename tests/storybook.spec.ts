@@ -9,18 +9,18 @@ test.describe('Design system & Storybook stories', () => {
     page.on('pageerror', (e) => errors.push(e.message));
 
     await page.goto(storyUrl('design-system-shared-tokens--shared-tokens', 'light'));
-    await expect(page.getByRole('heading', { name: 'Shared design system tokens' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Product design system tokens' })).toBeVisible();
     const lightBg = await page.evaluate(() =>
       getComputedStyle(document.documentElement).getPropertyValue('--color-background-default').trim(),
     );
-    expect(lightBg.toLowerCase()).toBe('#fafaf7');
+    expect(lightBg.toLowerCase()).toBe('#f5f5f7');
 
     await page.goto(storyUrl('design-system-shared-tokens--shared-tokens', 'dark'));
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     const darkBg = await page.evaluate(() =>
       getComputedStyle(document.documentElement).getPropertyValue('--color-background-default').trim(),
     );
-    expect(darkBg.toLowerCase()).toBe('#101113');
+    expect(darkBg.toLowerCase()).toBe('#121214');
     expect(errors).toEqual([]);
   });
 

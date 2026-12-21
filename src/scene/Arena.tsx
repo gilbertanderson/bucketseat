@@ -60,7 +60,7 @@ function courtTexture(hue: number) {
     g.stroke();
   }
   g.fillStyle = 'rgba(255,255,255,0.85)';
-  g.font = `700 ${0.9 * m}px "Space Grotesk", sans-serif`;
+  g.font = `700 ${0.9 * m}px Inter, sans-serif`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText('CAPROCK', X(0), Y(0));

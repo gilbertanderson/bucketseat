@@ -277,7 +277,7 @@ function VRSeatHud({
   return (
     <group>
       <PanelBg w={0.62} h={0.48} />
-      <Label position={[-0.28, 0.205, 0.002]} size={0.022} font={FONT.strong} color="#6cb2ff" maxWidth={0.56}>
+      <Label position={[-0.28, 0.205, 0.002]} size={0.022} font={FONT.strong} color="#ff5a70" maxWidth={0.56}>
         {showTitle}
       </Label>
       <Label position={[-0.28, 0.165, 0.002]} size={0.015} color="#a9a9a3" maxWidth={0.56}>
@@ -689,19 +689,19 @@ function Auditorium({
         <group position={[0, 0.02, depth / 2 - 1]}>
           <mesh position={[0, 0, -(depth + 2.4) / 2]}>
             <boxGeometry args={[width + 1.46, 0.05, 0.06]} />
-            <meshBasicMaterial color="#6cb2ff" toneMapped={false} />
+            <meshBasicMaterial color="#ff5a70" toneMapped={false} />
           </mesh>
           <mesh position={[0, 0, (depth + 2.4) / 2]}>
             <boxGeometry args={[width + 1.46, 0.05, 0.06]} />
-            <meshBasicMaterial color="#6cb2ff" toneMapped={false} />
+            <meshBasicMaterial color="#ff5a70" toneMapped={false} />
           </mesh>
           <mesh position={[-(width + 1.4) / 2, 0, 0]}>
             <boxGeometry args={[0.06, 0.05, depth + 2.46]} />
-            <meshBasicMaterial color="#6cb2ff" toneMapped={false} />
+            <meshBasicMaterial color="#ff5a70" toneMapped={false} />
           </mesh>
           <mesh position={[(width + 1.4) / 2, 0, 0]}>
             <boxGeometry args={[0.06, 0.05, depth + 2.46]} />
-            <meshBasicMaterial color="#6cb2ff" toneMapped={false} />
+            <meshBasicMaterial color="#ff5a70" toneMapped={false} />
           </mesh>
         </group>
       )}
@@ -723,12 +723,12 @@ function Auditorium({
             {/* Illuminated LED step lights along center & outer aisle edges */}
             <mesh position={[0, h + 0.01, z - preset.rowSpacing * 0.46]}>
               <boxGeometry args={[0.56, 0.025, 0.05]} />
-              <meshBasicMaterial color={isArena ? '#6cb2ff' : '#ffb347'} toneMapped={false} />
+              <meshBasicMaterial color={isArena ? '#ff5a70' : '#ffb347'} toneMapped={false} />
             </mesh>
             {[-1, 1].map((side) => (
               <mesh key={side} position={[side * (width / 2 - 0.55), h + 0.01, z - preset.rowSpacing / 2 + 0.06]}>
                 <boxGeometry args={[0.45, 0.02, 0.05]} />
-                <meshBasicMaterial color={isArena ? '#6cb2ff' : '#ffb347'} toneMapped={false} />
+                <meshBasicMaterial color={isArena ? '#ff5a70' : '#ffb347'} toneMapped={false} />
               </mesh>
             ))}
           </group>
@@ -765,8 +765,8 @@ function Auditorium({
                 ))}
             </group>
           ))}
-          <pointLight position={[-width / 2 + 0.7, 2.6, depth * 0.38]} intensity={1.7} distance={7} color={isArena ? '#6cb2ff' : '#ffb070'} />
-          <pointLight position={[width / 2 - 0.7, 2.6, depth * 0.38]} intensity={1.7} distance={7} color={isArena ? '#6cb2ff' : '#ffb070'} />
+          <pointLight position={[-width / 2 + 0.7, 2.6, depth * 0.38]} intensity={1.7} distance={7} color={isArena ? '#ff5a70' : '#ffb070'} />
+          <pointLight position={[width / 2 - 0.7, 2.6, depth * 0.38]} intensity={1.7} distance={7} color={isArena ? '#ff5a70' : '#ffb070'} />
           {/* Back wall & ceiling face inward only so overview & dollhouse orbit views never clip */}
           <mesh position={[0, 4.6, backZ + 1]} rotation={[0, Math.PI, 0]}>
             <planeGeometry args={[width + 1.4, 9.6]} />
@@ -796,7 +796,7 @@ function Auditorium({
           {/* Neon stage edge */}
           <mesh position={[0, 0.78, 1.88]}>
             <boxGeometry args={[screenW, 0.06, 0.08]} />
-            <meshBasicMaterial color="#6cb2ff" toneMapped={false} />
+            <meshBasicMaterial color="#ff5a70" toneMapped={false} />
           </mesh>
           {/* Main concert LED backdrop */}
           <mesh position={[0, 3.4, -1.5]}>
@@ -861,7 +861,7 @@ function Auditorium({
         const canClick = cell.state === 'open';
         const isHov = canClick && hoverSeatId === cell.id && !isSel;
         const color = isHov ? '#9ad1ff' : seatColor(cell, isSel, isComp);
-        const emissive = isSel ? '#6cb2ff' : isHov ? '#6cb2ff' : isComp ? '#146c3f' : '#000000';
+        const emissive = isSel ? '#ff5a70' : isHov ? '#ff5a70' : isComp ? '#146c3f' : '#000000';
         const emissiveIntensity = isSel ? 0.55 : isHov ? 0.46 : isComp ? 0.35 : 0;
         return (
           <group

@@ -5,10 +5,9 @@
 //   node scripts/design2code/sync.mjs --pull    fetch the latest shared tokens first, then regenerate
 //
 // Inputs:
-//   design/tokens.json      Gilbert Anderson's shared design system tokens (W3C Design Tokens format), a copy of
-//                           gilbertanderson.github.io/design-sync/tokens.json. Do not edit here: change the shared
-//                           file (or, once it is the source, the Figma file) and run --pull. design/tokens.lock.json
-//                           records which upstream commit the copy came from.
+//   design/tokens.json      BucketSeat product tokens (W3C Design Tokens format). Edit here, then regenerate.
+//                           design/tokens.lock.json records an earlier shared-token pull; --pull would overwrite
+//                           the product palette with that upstream file.
 //   design/tokens.app.json  BucketSeat's own tokens (availability statuses, source pills) as aliases into the shared
 //                           tokens, so they follow the design system automatically.
 // Output, produced by design2code's own generators (scripts/design2code/skill.mjs), the same files every app in the
