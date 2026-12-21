@@ -5,6 +5,7 @@ import { VENUE } from '../data/venue';
 import { useStore } from '../store';
 import { SEAT_COLORS } from './palette';
 import { seatGeometry } from './hallGeometry';
+import { prefersDeviceMotionLook, requestSeatMotionPermission, seatLookGesture } from './seatLook';
 
 const tmp = new Object3D();
 const col = new Color();
@@ -63,8 +64,11 @@ export function Seats({ interactive = true, dragGuard }: { interactive?: boolean
         onPointerOut: () => useStore.getState().setHover(null),
         onClick: (e: ThreeEvent<MouseEvent>) => {
           e.stopPropagation();
-          if (dragGuard?.current) return;
-          if (e.instanceId != null) useStore.getState().pick(e.instanceId);
+          if (dragGuard?.current || seatLookGesture.dragged) return;
+          if (e.instanceId != null) {
+            if (prefersDeviceMotionLook()) void requestSeatMotionPermission();
+            useStore.getState().pick(e.instanceId);
+          }
         },
       }
     : {};

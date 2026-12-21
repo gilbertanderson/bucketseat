@@ -26,8 +26,8 @@ Pick a seat in a 3D venue, step into it to see your exact view, and watch a live
 
 | Mode | How |
 | --- | --- |
-| Desktop | Drag to orbit, scroll to zoom, click a seat. In a seat, drag to look around. |
-| Phone | The same with touch; the booking panel becomes a bottom sheet. |
+| Desktop | Drag to orbit, scroll to zoom, click a seat. In a seat, drag or use the arrow keys to look around. |
+| Phone | Turn or tilt the device to look around from the selected seat; drag still works as a fallback. The booking panel becomes a bottom sheet. |
 | PC VR | Point and pull the trigger. In the lounge, drag the model or use the right thumbstick to turn it; the panel on your left runs the booking. |
 | Hide UI | To see the whole hall, press **H** or **Hide UI** on desktop, or tap **Hide UI** on a phone. **Show UI**, H or Escape brings the panels back. In VR, press **B** or **Y**, or use **Hide panels**. |
 

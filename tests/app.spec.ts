@@ -153,6 +153,8 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     await dockedSeats.nth(seatCount - 1).click();
     const hoppedSeat = await viewer.getAttribute('data-zoomed-seat');
     expect(hoppedSeat).not.toBe(initialSeat);
+    await expect(viewer).toHaveAttribute('data-camera-mode', 'first-person');
+    await expect(studio.getByTestId('seat-look-hint')).toContainText('look around from this seat');
 
     // Toggle translucent HUD visibility with H key
     await page.keyboard.press('h');
@@ -314,6 +316,63 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
 
     await expect(page.getByTestId('split-3d-studio')).toBeVisible();
     await expect(page.getByTestId('cinema-3d-viewer')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('desktop seat select enters first-person, hopping seats moves the viewpoint, and drag looks around', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+
+    await page.goto('/bucketseat/');
+    await page.locator('button.avail-clickable').first().click();
+    const picker = page.getByTestId('seat-map-picker');
+    await picker.locator('button[data-seat-id]:not([disabled])').first().click();
+
+    const studio = page.getByTestId('split-3d-studio');
+    const viewer = studio.getByTestId('cinema-3d-viewer');
+    await expect(viewer).toBeVisible();
+    await expect(viewer).toHaveAttribute('data-camera-mode', 'first-person');
+    await expect(studio.getByText(/First-person · Seat /)).toBeVisible();
+    await expect(studio.getByTestId('booking-handoff-btn')).toBeVisible();
+
+    await expect.poll(async () => viewer.getAttribute('data-eye-z')).not.toBeNull();
+    const firstSeat = await viewer.getAttribute('data-zoomed-seat');
+    const firstEye = {
+      x: await viewer.getAttribute('data-eye-x'),
+      y: await viewer.getAttribute('data-eye-y'),
+      z: await viewer.getAttribute('data-eye-z'),
+    };
+    const firstYaw = Number(await viewer.getAttribute('data-look-yaw'));
+
+    const canvas = viewer.locator('canvas');
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    const cx = box!.x + box!.width * 0.45;
+    const cy = box!.y + box!.height * 0.5;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx + 140, cy + 20, { steps: 10 });
+    await page.mouse.up();
+
+    await expect.poll(async () => Number(await viewer.getAttribute('data-look-yaw'))).not.toBeCloseTo(firstYaw, 3);
+    expect(await viewer.getAttribute('data-eye-x')).toBe(firstEye.x);
+    expect(await viewer.getAttribute('data-eye-z')).toBe(firstEye.z);
+
+    const dockedSeats = studio.locator('.bs-studio-dock button[data-seat-id]:not([disabled])');
+    const seatCount = await dockedSeats.count();
+    await dockedSeats.nth(seatCount - 1).click();
+    await expect.poll(async () => viewer.getAttribute('data-zoomed-seat')).not.toBe(firstSeat);
+    await expect(viewer).toHaveAttribute('data-camera-mode', 'first-person');
+    await expect
+      .poll(async () => `${await viewer.getAttribute('data-eye-x')},${await viewer.getAttribute('data-eye-z')}`)
+      .not.toBe(`${firstEye.x},${firstEye.z}`);
+
+    await studio.getByTestId('booking-handoff-btn').click();
+    await expect(page.getByRole('dialog', { name: 'Ticketing Handoff' })).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(studio).toBeVisible();
     expect(errors).toEqual([]);
   });
 });

@@ -23,6 +23,8 @@ import {
 } from '../components/HorizonIcons';
 import { SourcePill } from '../components/SourcePill';
 import { FONT } from './fonts';
+import { SeatLookRig } from './SeatLookRig';
+import { prefersDeviceMotionLook, requestSeatMotionPermission, seatLookGesture, seatMotionNeedsPrompt } from './seatLook';
 import { Btn, Label, PanelBg } from './ui3d';
 
 // Self-hosted WebXR controller & hand models (copied by scripts/copy-xr-profiles.mjs) — zero CDN calls.
@@ -143,27 +145,30 @@ function FlatCameraRig({
     cam.updateProjectionMatrix();
   }, [camera, size.width, size.height]);
 
+  const seated = Boolean(zoomedSeatId) && !dollhouseMode;
+  const seatedPose = useMemo(() => {
+    if (!zoomedSeatId) return null;
+    const cell = grid.cells.find((c) => c.id === zoomedSeatId);
+    if (!cell) return null;
+    const [x, y, z] = seatWorldPosition(cell, grid.cols, preset);
+    return {
+      eye: [x, y + preset.eyeOffsetY, z] as [number, number, number],
+      target: [screenTarget.x, screenTarget.y, screenTarget.z] as [number, number, number],
+    };
+  }, [zoomedSeatId, grid, preset, screenTarget]);
+
   const goalPos = useRef(overviewPos.clone());
   const goalTarget = useRef(overviewTarget.clone());
   const activeTransition = useRef(false);
 
   useEffect(() => {
+    if (seated) return;
     const snapImmediate = reducedMotion || !initializedRef.current;
     initializedRef.current = true;
 
     if (dollhouseMode) {
       goalPos.current.copy(dollhousePos);
       goalTarget.current.copy(dollhouseTarget);
-    } else if (zoomedSeatId) {
-      const cell = grid.cells.find((c) => c.id === zoomedSeatId);
-      if (cell) {
-        const [x, y, z] = seatWorldPosition(cell, grid.cols, preset);
-        goalPos.current.set(x, y + preset.eyeOffsetY, z);
-        goalTarget.current.copy(screenTarget);
-      } else {
-        goalPos.current.copy(overviewPos);
-        goalTarget.current.copy(overviewTarget);
-      }
     } else {
       goalPos.current.copy(overviewPos);
       goalTarget.current.copy(overviewTarget);
@@ -178,10 +183,10 @@ function FlatCameraRig({
     } else {
       activeTransition.current = true;
     }
-  }, [zoomedSeatId, dollhouseMode, grid, camera, overviewPos, overviewTarget, dollhousePos, dollhouseTarget, screenTarget, reducedMotion]);
+  }, [seated, dollhouseMode, grid, camera, overviewPos, overviewTarget, dollhousePos, dollhouseTarget, reducedMotion]);
 
   useFrame((_, delta) => {
-    if (!activeTransition.current) return;
+    if (seated || !activeTransition.current) return;
     const alpha = Math.min(1, delta * 5.8);
     camera.position.lerp(goalPos.current, alpha);
     if (controlsRef.current) {
@@ -198,14 +203,25 @@ function FlatCameraRig({
     }
   });
 
+  if (seated && seatedPose) {
+    return (
+      <SeatLookRig
+        eye={seatedPose.eye}
+        target={seatedPose.target}
+        resetKey={zoomedSeatId ?? ''}
+        reducedMotion={reducedMotion}
+      />
+    );
+  }
+
   return (
     <OrbitControls
       ref={controlsRef}
       makeDefault
       enableDamping
       dampingFactor={0.08}
-      minDistance={zoomedSeatId && !dollhouseMode ? 0.35 : 4}
-      maxDistance={zoomedSeatId && !dollhouseMode ? 16 : 36}
+      minDistance={4}
+      maxDistance={36}
       maxPolarAngle={Math.PI * 0.56}
     />
   );
@@ -869,6 +885,7 @@ function Auditorium({
             position={[x, y + (isHov ? 0.04 : 0), z]}
             onClick={(e) => {
               e.stopPropagation();
+              if (seatLookGesture.dragged) return;
               if (canClick) onSelectSeat(cell.id);
             }}
             onPointerOver={(e) => {
@@ -1014,6 +1031,7 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
   const handleSelectSeat = (seatId: string) => {
     setDollhouseMode(false);
     setHoverSeatId(null);
+    if (prefersDeviceMotionLook()) void requestSeatMotionPermission();
     props.onSelectSeat(seatId);
   };
 
@@ -1102,11 +1120,13 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
   return (
     <div
       className="cinema3d-frame"
+      data-camera-host=""
       data-testid="cinema-3d-viewer"
       data-zoomed-seat={props.zoomedSeatId ?? ''}
       data-venue-template={props.grid.venueTemplate}
       data-hud-hidden={hudHidden ? 'true' : 'false'}
       data-dollhouse={dollhouseMode ? 'true' : 'false'}
+      data-camera-mode={props.zoomedSeatId && !dollhouseMode ? 'first-person' : dollhouseMode ? 'dollhouse' : 'overview'}
       style={{
         width: '100%',
         height: isEmbedded ? 340 : '100%',
@@ -1219,6 +1239,23 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
                 <span className="bs-hud-sub">
                   {activeScore ? `${activeScore.reason} · ${props.venueName}` : `${props.showTitle} · ${props.venueName}`}
                 </span>
+                {props.zoomedSeatId && !dollhouseMode && (
+                  <span className="bs-hud-sub" data-testid="seat-look-hint">
+                    {prefersDeviceMotionLook()
+                      ? 'Turn or tilt your phone to look around from this seat. Drag to look if motion is off.'
+                      : 'Drag or use the arrow keys to look around from this seat.'}
+                  </span>
+                )}
+                {props.zoomedSeatId && !dollhouseMode && prefersDeviceMotionLook() && seatMotionNeedsPrompt() && (
+                  <button
+                    type="button"
+                    className="bs-hud-btn"
+                    data-testid="enable-motion-look"
+                    onClick={() => void requestSeatMotionPermission()}
+                  >
+                    Enable motion look
+                  </button>
+                )}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
                   <SourcePill source={props.grid.source} showFreshness={false} />
                   <SourcePill source={estimateSource} showFreshness={false} />
