@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { AuditoriumPresetId } from '../../shared/moviegluFallback';
 import type { SeatBlock, SeatCell, SeatMapGrid } from '../../shared/schema';
 import { computeOpticalMetrics, scoreSeatCell, type OpticalMetrics } from '../../shared/scoring';
@@ -272,3 +273,50 @@ export function buildAuditoriumThreeGroup(grid: SeatMapGrid, preset: AuditoriumP
 
   return group;
 }
+
+/**
+ * Merged per-preset cinema seat geometries (upholstery + armrests) so Auditorium renders all seats
+ * in just 2 InstancedMesh draw calls instead of 4 separate meshes per seat.
+ */
+export function buildCinemaSeatGeometries(preset: AuditoriumPreset): {
+  upholstery: THREE.BufferGeometry;
+  armrests: THREE.BufferGeometry;
+} {
+  const cushion = new THREE.BoxGeometry(preset.seatW - 0.1, 0.16, preset.seatD - 0.06);
+  cushion.translate(0, 0.24, -0.02);
+
+  const backrest = new THREE.BoxGeometry(preset.seatW - 0.1, 0.66, 0.16);
+  backrest.rotateX(-0.12);
+  backrest.translate(0, 0.6, preset.seatD * 0.38);
+
+  const upParts = [cushion, backrest];
+  const upNonIndexed = upParts.map((g) => g.toNonIndexed());
+  upParts.forEach((g) => g.dispose());
+  const upholstery = mergeGeometries(upNonIndexed);
+  upNonIndexed.forEach((g) => g.dispose());
+  if (!upholstery) {
+    throw new Error(`Failed to merge cinema upholstery geometry for preset ${preset.id}`);
+  }
+  upholstery.computeVertexNormals();
+  upholstery.computeBoundingSphere();
+
+  const leftArm = new THREE.BoxGeometry(0.06, 0.1, preset.seatD - 0.04);
+  leftArm.translate(-(preset.seatW / 2 - 0.02), 0.36, 0.02);
+
+  const rightArm = new THREE.BoxGeometry(0.06, 0.1, preset.seatD - 0.04);
+  rightArm.translate(preset.seatW / 2 - 0.02, 0.36, 0.02);
+
+  const armParts = [leftArm, rightArm];
+  const armNonIndexed = armParts.map((g) => g.toNonIndexed());
+  armParts.forEach((g) => g.dispose());
+  const armrests = mergeGeometries(armNonIndexed);
+  armNonIndexed.forEach((g) => g.dispose());
+  if (!armrests) {
+    throw new Error(`Failed to merge cinema armrest geometry for preset ${preset.id}`);
+  }
+  armrests.computeVertexNormals();
+  armrests.computeBoundingSphere();
+
+  return { upholstery, armrests };
+}
+

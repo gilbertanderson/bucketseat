@@ -162,3 +162,24 @@ export function CubeScaleIcon({ size = 15, ...rest }: IconProps) {
     </svg>
   );
 }
+
+export function UsersIcon({ size = 14, ...rest }: IconProps) {
+  return (
+    <svg {...base(size)} {...rest}>
+      <circle cx="9" cy="8" r="3" />
+      <path d="M3.5 19a5.5 5.5 0 0 1 11 0" />
+      <path d="M16 5.5a2.6 2.6 0 0 1 0 5" />
+      <path d="M17.5 13.5a4.5 4.5 0 0 1 3 4.2" />
+    </svg>
+  );
+}
+
+export function SparkleUpIcon({ size = 14, ...rest }: IconProps) {
+  return (
+    <svg {...base(size)} {...rest}>
+      <polyline points="17 11 12 6 7 11" />
+      <line x1="12" y1="6" x2="12" y2="18" />
+    </svg>
+  );
+}
+

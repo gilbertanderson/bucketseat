@@ -203,4 +203,47 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     await expect(page.getByTestId('cinema-3d-viewer')).toBeVisible();
     expect(errors).toEqual([]);
   });
+
+  test('Split 3D Studio: crowd mode cycle, obstruction pill, drag-look hint & one-tap upgrade compare', async ({ page }) => {
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (e) => pageErrors.push(e.message));
+
+    await page.goto('/bucketseat/');
+    await page.locator('button.avail-clickable').first().click();
+    const picker = page.getByTestId('seat-map-picker');
+    await expect(picker).toBeVisible();
+    // Pick the first open seat (typically front/corner) so an upgrade candidate is available
+    await picker.locator('button[data-seat-id]:not([disabled])').first().click();
+
+    const studio = page.getByTestId('split-3d-studio');
+    const viewer = studio.getByTestId('cinema-3d-viewer');
+    await expect(viewer).toBeVisible();
+    await expect(viewer).toHaveAttribute('data-crowd-mode', 'off');
+    await expect(studio.getByTestId('drag-look-hint')).toBeVisible();
+
+    const initialSeat = await viewer.getAttribute('data-zoomed-seat');
+    const upgradeBtn = studio.getByTestId('compare-upgrade-seat');
+    await expect(upgradeBtn).toBeVisible();
+    await upgradeBtn.click();
+
+    const upgradedSeat = await viewer.getAttribute('data-zoomed-seat');
+    expect(upgradedSeat).not.toBe(initialSeat);
+    await expect(studio.getByTestId('compare-delta-badge')).toBeVisible();
+
+    // Cycle audience mode: off -> crowd -> tall_ahead
+    const crowdBtn = studio.getByTestId('toggle-crowd');
+    await crowdBtn.click();
+    await expect(viewer).toHaveAttribute('data-crowd-mode', 'crowd');
+    await crowdBtn.click();
+    await expect(viewer).toHaveAttribute('data-crowd-mode', 'tall_ahead');
+    await expect(studio.getByTestId('crowd-obstruction-pill')).toBeVisible();
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
 });
+

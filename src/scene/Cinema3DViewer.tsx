@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { scoreSeatCell } from '../../shared/scoring';
 import type { SeatCell, SeatMapGrid, SourceRef } from '../../shared/schema';
 import {
+  buildCinemaSeatGeometries,
   computeAuditoriumDimensions,
   computePresetOpticalMetrics,
   resolveAuditoriumPreset,
@@ -18,12 +19,24 @@ import {
   EyeOffIcon,
   MrPassthroughIcon,
   OverviewGridIcon,
+  SparkleUpIcon,
   StarIcon,
+  UsersIcon,
   VrHeadsetIcon,
 } from '../components/HorizonIcons';
 import { SourcePill } from '../components/SourcePill';
 import { FONT } from './fonts';
-import { Btn, Label, PanelBg } from './ui3d';
+import { Btn, GrabHandle, Label, PanelBg, Slider3D } from './ui3d';
+import {
+  buildPatronSilhouetteGeometry,
+  clampHudPose,
+  computeCrowdObstruction,
+  computeHudDistanceScale,
+  computeImmersionVisuals,
+  findBetterSeatUpgrade,
+  seatHash,
+  type CrowdMode,
+} from './xrSpatial';
 
 // Self-hosted WebXR controller & hand models (copied by scripts/copy-xr-profiles.mjs) — zero CDN calls.
 const baseAssetPath =
@@ -233,7 +246,22 @@ function VRFader({ fade }: { fade: { current: number } }) {
   );
 }
 
-/** Floating Meta Quest / PC VR / Mixed Reality seat HUD with live optical telemetry, source attribution, and Tabletop MR toggle. */
+const DEFAULT_HUD_OFFSET: [number, number, number] = [-0.48, -0.34, -0.64];
+
+function crowdModeLabel(mode: CrowdMode, venueTemplate: SeatMapGrid['venueTemplate']): string {
+  const standing = venueTemplate === 'arena' || venueTemplate === 'hall';
+  if (mode === 'off') return 'Empty';
+  if (mode === 'crowd') return 'Crowd';
+  return standing ? '6\'4" standing' : '6\'4" ahead';
+}
+
+function nextCrowdMode(mode: CrowdMode): CrowdMode {
+  if (mode === 'off') return 'crowd';
+  if (mode === 'crowd') return 'tall_ahead';
+  return 'off';
+}
+
+/** Floating Meta Quest / PC VR / Mixed Reality seat HUD with live optical telemetry, SDF glass, grab handle, and MR immersion dial. */
 function VRSeatHud({
   grid,
   preset,
@@ -243,9 +271,18 @@ function VRSeatHud({
   zoomedSeatId,
   isMR,
   dollhouseMode,
+  crowdMode,
+  immersion,
+  hudMoved,
   onToggleDollhouse,
   onPickBest,
   onExitZoom,
+  onCycleCrowd,
+  onChangeImmersion,
+  onResetHud,
+  onGrabStart,
+  onGrabMove,
+  onGrabEnd,
   hidden,
   onToggleHidden,
 }: {
@@ -257,15 +294,27 @@ function VRSeatHud({
   zoomedSeatId: string | null;
   isMR: boolean;
   dollhouseMode: boolean;
+  crowdMode: CrowdMode;
+  immersion: number;
+  hudMoved: boolean;
   onToggleDollhouse: () => void;
   onPickBest: () => void;
   onExitZoom: () => void;
+  onCycleCrowd: () => void;
+  onChangeImmersion: (next: number) => void;
+  onResetHud: () => void;
+  onGrabStart: (e: import('@react-three/fiber').ThreeEvent<PointerEvent>) => void;
+  onGrabMove: (e: import('@react-three/fiber').ThreeEvent<PointerEvent>) => void;
+  onGrabEnd: (e: import('@react-three/fiber').ThreeEvent<PointerEvent>) => void;
   hidden: boolean;
   onToggleHidden: () => void;
 }) {
   const seat = zoomedSeatId ? grid.cells.find((c) => c.id === zoomedSeatId) ?? null : null;
   const scored = seat ? scoreSeatCell(seat, grid.rows, grid.cols) : null;
   const metrics = seat ? computePresetOpticalMetrics(seat, grid, preset) : null;
+  const showImmersion = isMR && !dollhouseMode;
+  const panelH = showImmersion ? 0.62 : 0.54;
+  const topY = panelH / 2 - 0.035;
   const exitXR = () => {
     void cinemaXrStore.getState().session?.end();
   };
@@ -276,57 +325,93 @@ function VRSeatHud({
 
   return (
     <group>
-      <PanelBg w={0.62} h={0.48} />
-      <Label position={[-0.28, 0.205, 0.002]} size={0.022} font={FONT.strong} color="#6cb2ff" maxWidth={0.56}>
+      <PanelBg w={0.62} h={panelH} />
+      <Label position={[-0.28, topY, 0.002]} size={0.022} font={FONT.strong} color="#6cb2ff" maxWidth={0.56}>
         {showTitle}
       </Label>
-      <Label position={[-0.28, 0.165, 0.002]} size={0.015} color="#a9a9a3" maxWidth={0.56}>
+      <Label position={[-0.28, topY - 0.04, 0.002]} size={0.015} color="#a9a9a3" maxWidth={0.56}>
         {`${venueName} · ${isMR ? (dollhouseMode ? 'Tabletop MR 1:20' : 'Mixed Reality 1:1') : 'Immersive VR'}`}
       </Label>
-      <Label position={[-0.28, 0.12, 0.002]} size={0.017} font={FONT.strong} maxWidth={0.56}>
+      <Label position={[-0.28, topY - 0.085, 0.002]} size={0.017} font={FONT.strong} maxWidth={0.56}>
         {seat
           ? `Seated: ${selectedSeatIds.join(', ')} · Sightline ${scored?.score ?? 0}/100`
           : 'Point & pull trigger on any open seat'}
       </Label>
-      <Label position={[-0.28, 0.075, 0.002]} size={0.014} color="#a3f2c4" maxWidth={0.56}>
+      <Label position={[-0.28, topY - 0.13, 0.002]} size={0.014} color="#a3f2c4" maxWidth={0.56}>
         {metrics
           ? `${metrics.screenFovDeg}° FOV · ${metrics.neckPitchDeg > 0 ? '+' : ''}${metrics.neckPitchDeg}° pitch · ${metrics.distanceFt} ft · ${metrics.thxBand}`
           : '1:20 Tabletop MR lets you inspect the whole hall at miniature scale.'}
       </Label>
-      <Label position={[-0.28, 0.032, 0.002]} size={0.0135} color="#ececea" maxWidth={0.56}>
+      <Label position={[-0.28, topY - 0.172, 0.002]} size={0.0135} color="#ececea" maxWidth={0.56}>
         {scored ? scored.reason : 'Selecting a seat teleports you directly to its 1:1 perspective.'}
       </Label>
-      <Label position={[-0.28, -0.018, 0.002]} size={0.013} color="#9ccbff" maxWidth={0.56}>
+      <Label position={[-0.28, topY - 0.22, 0.002]} size={0.0125} color="#9ccbff" maxWidth={0.56}>
         {`Source: ${grid.source.fullName} · 3D room: BucketSeat estimate`}
       </Label>
-      <Btn label="Best seats" onClick={onPickBest} position={[-0.15, -0.085, 0.002]} w={0.25} h={0.048} active />
+      <Btn label="Best seats" onClick={onPickBest} position={[-0.15, topY - 0.285, 0.002]} w={0.25} h={0.048} active />
       <Btn
         label={zoomedSeatId ? 'Overview' : 'Seated view'}
         onClick={() => (zoomedSeatId ? onExitZoom() : onPickBest())}
-        position={[0.15, -0.085, 0.002]}
+        position={[0.15, topY - 0.285, 0.002]}
         w={0.25}
         h={0.048}
       />
       <Btn
         label={dollhouseMode ? 'True-scale 1:1' : 'Tabletop 1:20'}
         onClick={onToggleDollhouse}
-        position={[-0.15, -0.145, 0.002]}
+        position={[-0.15, topY - 0.345, 0.002]}
         w={0.25}
         h={0.048}
         active={dollhouseMode}
       />
-      <Btn label="Hide HUD" onClick={onToggleHidden} position={[0.15, -0.145, 0.002]} w={0.25} h={0.048} />
-      <Btn label={isMR ? 'Exit MR' : 'Exit VR'} onClick={exitXR} position={[0, -0.203, 0.002]} w={0.32} h={0.045} />
-      {/* Meta Horizon OS spatial window grab handle bar */}
-      <mesh position={[0, -0.262, 0.001]}>
-        <boxGeometry args={[0.14, 0.011, 0.004]} />
-        <meshBasicMaterial color="#cbd4e6" transparent opacity={0.55} />
-      </mesh>
+      <Btn label="Hide HUD" onClick={onToggleHidden} position={[0.15, topY - 0.345, 0.002]} w={0.25} h={0.048} />
+      <Btn
+        label={`Crowd: ${crowdModeLabel(crowdMode, grid.venueTemplate)}`}
+        onClick={onCycleCrowd}
+        position={[hudMoved ? -0.15 : 0, topY - 0.405, 0.002]}
+        w={hudMoved ? 0.25 : 0.38}
+        h={0.046}
+        active={crowdMode !== 'off'}
+      />
+      {hudMoved && (
+        <Btn
+          label="Reset HUD"
+          onClick={onResetHud}
+          position={[0.15, topY - 0.405, 0.002]}
+          w={0.25}
+          h={0.046}
+        />
+      )}
+      {showImmersion && (
+        <Slider3D
+          label="Room Immersion"
+          value={immersion}
+          onChange={onChangeImmersion}
+          w={0.52}
+          position={[0, topY - 0.48, 0.002]}
+        />
+      )}
+      <Btn
+        label={isMR ? 'Exit MR' : 'Exit VR'}
+        onClick={exitXR}
+        position={[0, -panelH / 2 + 0.042, 0.002]}
+        w={0.32}
+        h={0.045}
+      />
+      {/* Interactive Meta Horizon OS spatial window grab handle bar */}
+      <GrabHandle
+        w={0.16}
+        h={0.014}
+        position={[0, -panelH / 2 - 0.025, 0.002]}
+        onGrabStart={onGrabStart}
+        onGrabMove={onGrabMove}
+        onGrabEnd={onGrabEnd}
+      />
     </group>
   );
 }
 
-/** Manages <XROrigin> teleportation, B/Y HUD toggle, Tabletop 1:20 MR framing, and comfort fade inside Meta Quest / OpenXR VR & MR. */
+/** Manages <XROrigin> teleportation, B/Y HUD toggle, grabbable HUD pose/scaling, Tabletop 1:20 MR framing, and comfort fade inside OpenXR VR & MR. */
 function VRRig({
   grid,
   preset,
@@ -336,9 +421,13 @@ function VRRig({
   zoomedSeatId,
   isMR,
   dollhouseMode,
+  crowdMode,
+  immersion,
   onToggleDollhouse,
   onPickBest,
   onExitZoom,
+  onCycleCrowd,
+  onChangeImmersion,
 }: {
   grid: SeatMapGrid;
   preset: AuditoriumPreset;
@@ -348,15 +437,37 @@ function VRRig({
   zoomedSeatId: string | null;
   isMR: boolean;
   dollhouseMode: boolean;
+  crowdMode: CrowdMode;
+  immersion: number;
   onToggleDollhouse: () => void;
   onPickBest: () => void;
   onExitZoom: () => void;
+  onCycleCrowd: () => void;
+  onChangeImmersion: (next: number) => void;
 }) {
   const gl = useThree((s) => s.gl);
   const left = useXRInputSourceState('controller', 'left');
   const right = useXRInputSourceState('controller', 'right');
+  const originRef = useRef<THREE.Group>(null);
   const wasPressed = useRef(false);
   const [hidden, setHidden] = useState(false);
+
+  const [hudOffset, setHudOffset] = useState<[number, number, number]>([...DEFAULT_HUD_OFFSET]);
+  const grabbingHudRef = useRef(false);
+  const grabDistanceRef = useRef(0.72);
+  const grabStartLocalRef = useRef(new THREE.Vector3());
+  const grabStartOffsetRef = useRef<[number, number, number]>([...DEFAULT_HUD_OFFSET]);
+  const scratchLocal = useMemo(() => new THREE.Vector3(), []);
+  const scratchWorld = useMemo(() => new THREE.Vector3(), []);
+
+  const hudDistance = Math.hypot(hudOffset[0], hudOffset[1], hudOffset[2]);
+  const { scale: hudScale } = computeHudDistanceScale(hudDistance);
+  const hudMoved =
+    Math.hypot(
+      hudOffset[0] - DEFAULT_HUD_OFFSET[0],
+      hudOffset[1] - DEFAULT_HUD_OFFSET[1],
+      hudOffset[2] - DEFAULT_HUD_OFFSET[2],
+    ) > 0.04;
 
   const wantKey = dollhouseMode ? 'dollhouse' : zoomedSeatId ?? 'overview';
   const [shown, setShown] = useState<{ key: string; seatId: string | null; dollhouse: boolean; head: number }>({
@@ -375,6 +486,25 @@ function VRRig({
     if (pressed && !wasPressed.current) setHidden((h) => !h);
     wasPressed.current = pressed;
 
+    // While grabbing the HUD handle, thumbstick Y smoothly pushes/pulls panel depth with angular scaling.
+    if (grabbingHudRef.current) {
+      const pad = (right?.gamepad ?? left?.gamepad) as Record<string, { yAxis?: number }> | undefined;
+      const stickY = pad?.['xr-standard-thumbstick']?.yAxis ?? 0;
+      if (Math.abs(stickY) > 0.15) {
+        const deltaDist = stickY * dt * 1.1;
+        grabDistanceRef.current = Math.max(0.45, Math.min(2.2, grabDistanceRef.current + deltaDist));
+        setHudOffset((prev) => {
+          const len = Math.max(1e-4, Math.hypot(prev[0], prev[1], prev[2]));
+          const nextLen = Math.max(0.45, Math.min(2.2, len + deltaDist));
+          return clampHudPose({
+            x: (prev[0] / len) * nextLen,
+            y: (prev[1] / len) * nextLen,
+            z: (prev[2] / len) * nextLen,
+          });
+        });
+      }
+    }
+
     if (shown.key !== wantKey) {
       fade.current = Math.min(1, fade.current + dt * 5);
       if (fade.current >= 1) {
@@ -385,6 +515,34 @@ function VRRig({
       fade.current = Math.max(0, fade.current - dt * 4);
     }
   });
+
+  const handleGrabStart = (e: import('@react-three/fiber').ThreeEvent<PointerEvent>) => {
+    const origin = originRef.current;
+    if (!origin) return;
+    grabbingHudRef.current = true;
+    grabDistanceRef.current = Math.max(0.45, Math.min(2.2, e.ray.origin.distanceTo(e.point)));
+    scratchLocal.copy(e.point);
+    origin.worldToLocal(scratchLocal);
+    grabStartLocalRef.current.copy(scratchLocal);
+    grabStartOffsetRef.current = [...hudOffset];
+  };
+
+  const handleGrabMove = (e: import('@react-three/fiber').ThreeEvent<PointerEvent>) => {
+    const origin = originRef.current;
+    if (!origin || !grabbingHudRef.current) return;
+    scratchWorld.copy(e.ray.origin).addScaledVector(e.ray.direction, grabDistanceRef.current);
+    scratchLocal.copy(scratchWorld);
+    origin.worldToLocal(scratchLocal);
+    const dx = scratchLocal.x - grabStartLocalRef.current.x;
+    const dy = scratchLocal.y - grabStartLocalRef.current.y;
+    const dz = scratchLocal.z - grabStartLocalRef.current.z;
+    const start = grabStartOffsetRef.current;
+    setHudOffset(clampHudPose({ x: start[0] + dx, y: start[1] + dy, z: start[2] + dz }));
+  };
+
+  const handleGrabEnd = () => {
+    grabbingHudRef.current = false;
+  };
 
   const cell = !shown.dollhouse && shown.seatId ? grid.cells.find((c) => c.id === shown.seatId) ?? null : null;
   const originPos: [number, number, number] =
@@ -410,8 +568,13 @@ function VRRig({
         : 0;
 
   return (
-    <XROrigin position={originPos} rotation-y={originYaw}>
-      <group position={[-0.48, Math.max(0.9, shown.head - 0.34), -0.64]} rotation-y={0.52} rotation-x={-0.18}>
+    <XROrigin ref={originRef} position={originPos} rotation-y={originYaw}>
+      <group
+        position={[hudOffset[0], Math.max(0.75, shown.head + hudOffset[1]), hudOffset[2]]}
+        rotation-y={0.52 * (hudOffset[0] < 0 ? 1 : -1)}
+        rotation-x={-0.18}
+        scale={hudScale}
+      >
         <VRSeatHud
           grid={grid}
           preset={preset}
@@ -421,9 +584,18 @@ function VRRig({
           zoomedSeatId={zoomedSeatId}
           isMR={isMR}
           dollhouseMode={dollhouseMode}
+          crowdMode={crowdMode}
+          immersion={immersion}
+          hudMoved={hudMoved}
           onToggleDollhouse={onToggleDollhouse}
           onPickBest={onPickBest}
           onExitZoom={onExitZoom}
+          onCycleCrowd={onCycleCrowd}
+          onChangeImmersion={onChangeImmersion}
+          onResetHud={() => setHudOffset([...DEFAULT_HUD_OFFSET])}
+          onGrabStart={handleGrabStart}
+          onGrabMove={handleGrabMove}
+          onGrabEnd={handleGrabEnd}
           hidden={hidden}
           onToggleHidden={() => setHidden((h) => !h)}
         />
@@ -497,7 +669,7 @@ function Curtain({ x, height, depth = 1.35 }: { x: number; height: number; depth
 }
 
 /** Volumetric cinema projector light cone from booth port to widescreen proscenium (pauses for reduced motion, never blocks raycasts). */
-function ProjectorBeam({ backZ, screenW }: { backZ: number; screenW: number }) {
+function ProjectorBeam({ backZ, screenW, opacity = 1 }: { backZ: number; screenW: number; opacity?: number }) {
   const reducedMotion = useMemo(
     () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
     [],
@@ -515,7 +687,7 @@ function ProjectorBeam({ backZ, screenW }: { backZ: number; screenW: number }) {
   const mat = useMemo(
     () =>
       new THREE.ShaderMaterial({
-        uniforms: { uTime: { value: 0 } },
+        uniforms: { uTime: { value: 0 }, uOpacity: { value: opacity } },
         transparent: true,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
@@ -538,6 +710,7 @@ function ProjectorBeam({ backZ, screenW }: { backZ: number; screenW: number }) {
           varying vec3 vNormal;
           varying vec3 vViewDir;
           uniform float uTime;
+          uniform float uOpacity;
           void main() {
             float fresnel = pow(abs(dot(normalize(vNormal), normalize(vViewDir))), 1.45);
             float entryFade = smoothstep(0.0, 0.08, vUv.y);
@@ -545,13 +718,19 @@ function ProjectorBeam({ backZ, screenW }: { backZ: number; screenW: number }) {
             float axial = mix(0.95, 0.2, vUv.y) * entryFade * exitFade;
             float motes = 0.86 + 0.14 * sin(vUv.y * 22.0 - uTime * 0.75 + vUv.x * 12.566);
             vec3 tint = mix(vec3(1.0, 0.9, 0.72), vec3(1.0, 0.68, 0.42), vUv.y);
-            float alpha = fresnel * axial * motes * 0.21;
+            float alpha = fresnel * axial * motes * 0.21 * uOpacity;
             gl_FragColor = vec4(tint, alpha);
           }
         `,
       }),
     [],
   );
+
+  useEffect(() => {
+    mat.uniforms.uOpacity.value = opacity;
+  }, [mat, opacity]);
+
+  useEffect(() => () => mat.dispose(), [mat]);
 
   useFrame((_, dt) => {
     if (!reducedMotion) mat.uniforms.uTime.value += dt;
@@ -564,14 +743,472 @@ function ProjectorBeam({ backZ, screenW }: { backZ: number; screenW: number }) {
   );
 }
 
+/** Zero-asset animated GLSL concert LED wall / warm acoustic stage wash for arena and hall templates. */
+function ConcertBackdropShader({
+  width,
+  height,
+  position,
+  variant,
+}: {
+  width: number;
+  height: number;
+  position: [number, number, number];
+  variant: 'arena' | 'hall';
+}) {
+  const reducedMotion = useMemo(
+    () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
+    [],
+  );
+  const isArena = variant === 'arena';
+
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: { uTime: { value: 2.0 }, uIsArena: { value: isArena ? 1.0 : 0.0 } },
+        toneMapped: false,
+        vertexShader:
+          'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+        fragmentShader: `
+          varying vec2 vUv;
+          uniform float uTime;
+          uniform float uIsArena;
+          void main() {
+            vec2 p = vUv - vec2(0.5, 0.45);
+            float dist = length(p);
+            float ang = atan(p.y, p.x);
+            if (uIsArena > 0.5) {
+              vec3 bg = mix(vec3(0.06, 0.08, 0.18), vec3(0.20, 0.11, 0.34), smoothstep(0.75, 0.0, dist));
+              float rays = 0.5 + 0.5 * sin(ang * 14.0 - uTime * 0.45 + sin(dist * 6.0) * 0.8);
+              float core = exp(-dist * 4.2);
+              vec3 cyan = vec3(0.24, 0.72, 1.0);
+              vec3 gold = vec3(1.0, 0.72, 0.34);
+              vec3 magenta = vec3(0.78, 0.32, 0.92);
+              vec3 burst = mix(cyan, magenta, 0.5 + 0.5 * sin(uTime * 0.25 + ang));
+              vec3 col = bg + burst * pow(rays, 3.0) * smoothstep(0.72, 0.1, dist) * 0.58 + gold * core * 0.85;
+              float vignette = smoothstep(0.0, 0.06, vUv.x) * smoothstep(1.0, 0.94, vUv.x) * smoothstep(0.0, 0.06, vUv.y);
+              gl_FragColor = vec4(col * (0.45 + 0.55 * vignette), 1.0);
+            } else {
+              vec3 base = mix(vec3(0.09, 0.06, 0.08), vec3(0.42, 0.23, 0.12), smoothstep(0.85, 0.05, dist));
+              float shimmer = 0.88 + 0.12 * sin(vUv.x * 16.0 + uTime * 0.35) * cos(vUv.y * 8.0 - uTime * 0.2);
+              vec3 amber = vec3(1.0, 0.72, 0.38) * exp(-dist * 3.4) * 0.46;
+              float arch = smoothstep(0.66, 0.28, abs(p.x) * 1.15 + max(0.0, p.y) * 0.85);
+              gl_FragColor = vec4((base + amber * arch) * shimmer, 1.0);
+            }
+          }
+        `,
+      }),
+    [isArena],
+  );
+
+  useEffect(() => () => mat.dispose(), [mat]);
+
+  useFrame((_, dt) => {
+    if (!reducedMotion) mat.uniforms.uTime.value += dt;
+  });
+
+  return (
+    <mesh position={position} material={mat}>
+      <planeGeometry args={[width, height]} />
+    </mesh>
+  );
+}
+
+/** 4 angled additive volumetric spotlights sweeping gently from the overhead truss in concert/hall modes. */
+function StageLightBeams({
+  width,
+  variant,
+  opacity = 1,
+}: {
+  width: number;
+  variant: 'arena' | 'hall';
+  opacity?: number;
+}) {
+  const reducedMotion = useMemo(
+    () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
+    [],
+  );
+  const beamRefs = useRef<Array<THREE.Group | null>>([]);
+  const isArena = variant === 'arena';
+
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: {
+          uOpacity: { value: opacity },
+          uColorA: { value: new THREE.Color(isArena ? '#6cb2ff' : '#ffd089') },
+          uColorB: { value: new THREE.Color(isArena ? '#c084fc' : '#ff9d5c') },
+        },
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+        vertexShader: `
+          varying vec2 vUv;
+          varying vec3 vNormal;
+          varying vec3 vViewDir;
+          void main() {
+            vUv = uv;
+            vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+            vNormal = normalize(normalMatrix * normal);
+            vViewDir = normalize(-mvPos.xyz);
+            gl_Position = projectionMatrix * mvPos;
+          }
+        `,
+        fragmentShader: `
+          varying vec2 vUv;
+          varying vec3 vNormal;
+          varying vec3 vViewDir;
+          uniform float uOpacity;
+          uniform vec3 uColorA;
+          uniform vec3 uColorB;
+          void main() {
+            float fresnel = pow(abs(dot(normalize(vNormal), normalize(vViewDir))), 1.35);
+            float topFade = smoothstep(1.0, 0.88, vUv.y);
+            float bottomFade = smoothstep(0.0, 0.25, vUv.y);
+            float axial = mix(0.2, 0.9, vUv.y) * topFade * bottomFade;
+            vec3 tint = mix(uColorB, uColorA, vUv.y);
+            gl_FragColor = vec4(tint, fresnel * axial * 0.14 * uOpacity);
+          }
+        `,
+      }),
+    [isArena],
+  );
+
+  useEffect(() => {
+    mat.uniforms.uOpacity.value = opacity;
+  }, [mat, opacity]);
+
+  useEffect(() => () => mat.dispose(), [mat]);
+
+  const anchors = useMemo(
+    () => [-0.36, -0.12, 0.12, 0.36].map((frac, idx) => ({ x: width * frac, baseZ: idx % 2 === 0 ? -0.16 : 0.16, idx })),
+    [width],
+  );
+
+  useFrame(({ clock }) => {
+    if (reducedMotion) return;
+    const t = clock.elapsedTime;
+    beamRefs.current.forEach((g, idx) => {
+      if (!g) return;
+      const phase = idx * 1.45;
+      g.rotation.z = anchors[idx].baseZ + Math.sin(t * 0.42 + phase) * 0.18;
+      g.rotation.x = 0.28 + Math.cos(t * 0.31 + phase) * 0.08;
+    });
+  });
+
+  return (
+    <group position={[0, 6.2, 0.55]}>
+      {anchors.map((a) => (
+        <group
+          key={a.idx}
+          ref={(el) => {
+            beamRefs.current[a.idx] = el;
+          }}
+          position={[a.x, 0, 0]}
+          rotation={[0.28, 0, a.baseZ]}
+        >
+          <mesh position={[0, -4.6, 0]} material={mat} raycast={() => null} renderOrder={4}>
+            <cylinderGeometry args={[0.16, 1.9, 9.2, 18, 1, true]} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/** Instanced cinema/auditorium seats: 2 draw calls total (upholstery + armrests) instead of 4 meshes per seat. */
+function InstancedCinemaSeats({
+  grid,
+  preset,
+  seats,
+  selectedSeatIds,
+  compareSeatIds,
+  hoverSeatId,
+  dragGuard,
+  onSelectSeat,
+  onHoverSeat,
+}: {
+  grid: SeatMapGrid;
+  preset: AuditoriumPreset;
+  seats: SeatCell[];
+  selectedSeatIds: string[];
+  compareSeatIds: string[];
+  hoverSeatId: string | null;
+  dragGuard?: { current: boolean };
+  onSelectSeat: (seatId: string) => void;
+  onHoverSeat: (seatId: string | null) => void;
+}) {
+  const upholsteryRef = useRef<THREE.InstancedMesh>(null);
+  const armrestsRef = useRef<THREE.InstancedMesh>(null);
+  const selected = useMemo(() => new Set(selectedSeatIds), [selectedSeatIds]);
+  const compared = useMemo(() => new Set(compareSeatIds), [compareSeatIds]);
+  const tmpObj = useMemo(() => new THREE.Object3D(), []);
+  const tmpColor = useMemo(() => new THREE.Color(), []);
+
+  const geos = useMemo(() => buildCinemaSeatGeometries(preset), [preset]);
+  const upholsteryMat = useMemo(() => new THREE.MeshStandardMaterial({ roughness: 0.7 }), []);
+  const armrestMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#17151d', roughness: 0.62 }), []);
+
+  useEffect(() => {
+    return () => {
+      geos.upholstery.dispose();
+      geos.armrests.dispose();
+    };
+  }, [geos]);
+
+  useEffect(() => {
+    return () => {
+      upholsteryMat.dispose();
+      armrestMat.dispose();
+    };
+  }, [upholsteryMat, armrestMat]);
+
+  useEffect(() => {
+    const up = upholsteryRef.current;
+    const arm = armrestsRef.current;
+    if (!up || !arm) return;
+    seats.forEach((cell, i) => {
+      const [x, y, z] = seatWorldPosition(cell, grid.cols, preset);
+      const isHov = cell.state === 'open' && hoverSeatId === cell.id && !selected.has(cell.id);
+      tmpObj.position.set(x, y + (isHov ? 0.04 : 0), z);
+      tmpObj.rotation.set(0, 0, 0);
+      tmpObj.scale.setScalar(1);
+      tmpObj.updateMatrix();
+      up.setMatrixAt(i, tmpObj.matrix);
+      arm.setMatrixAt(i, tmpObj.matrix);
+    });
+    up.instanceMatrix.needsUpdate = true;
+    arm.instanceMatrix.needsUpdate = true;
+    up.computeBoundingSphere();
+    arm.computeBoundingSphere();
+  }, [seats, grid.cols, preset, hoverSeatId, selected, tmpObj]);
+
+  useEffect(() => {
+    const up = upholsteryRef.current;
+    if (!up) return;
+    seats.forEach((cell, i) => {
+      const isSel = selected.has(cell.id);
+      const isComp = compared.has(cell.id);
+      const isHov = cell.state === 'open' && hoverSeatId === cell.id && !isSel;
+      tmpColor.set(isHov ? '#9ad1ff' : seatColor(cell, isSel, isComp));
+      up.setColorAt(i, tmpColor);
+    });
+    if (up.instanceColor) up.instanceColor.needsUpdate = true;
+  }, [seats, selected, compared, hoverSeatId, tmpColor]);
+
+  const activeHaloPos = useMemo(() => {
+    const firstId = selectedSeatIds[0];
+    if (!firstId) return null;
+    const cell = seats.find((c) => c.id === firstId);
+    if (!cell) return null;
+    return seatWorldPosition(cell, grid.cols, preset);
+  }, [selectedSeatIds, seats, grid.cols, preset]);
+
+  return (
+    <group>
+      <instancedMesh
+        key={`up-${preset.id}-${seats.length}`}
+        ref={upholsteryRef}
+        args={[geos.upholstery, upholsteryMat, seats.length]}
+        onPointerMove={(e) => {
+          const idx = e.instanceId;
+          if (idx == null) return;
+          const cell = seats[idx];
+          if (!cell || cell.state !== 'open') {
+            if (hoverSeatId != null) onHoverSeat(null);
+            if (typeof document !== 'undefined') document.body.style.cursor = '';
+            return;
+          }
+          e.stopPropagation();
+          if (hoverSeatId !== cell.id) onHoverSeat(cell.id);
+          if (typeof document !== 'undefined') document.body.style.cursor = 'pointer';
+        }}
+        onPointerOut={() => {
+          onHoverSeat(null);
+          if (typeof document !== 'undefined') document.body.style.cursor = '';
+        }}
+        onClick={(e) => {
+          if (dragGuard?.current) return;
+          const idx = e.instanceId;
+          if (idx == null) return;
+          const cell = seats[idx];
+          if (!cell || cell.state !== 'open') return;
+          e.stopPropagation();
+          onSelectSeat(cell.id);
+        }}
+      />
+      <instancedMesh
+        key={`arm-${preset.id}-${seats.length}`}
+        ref={armrestsRef}
+        args={[geos.armrests, armrestMat, seats.length]}
+        raycast={() => null}
+      />
+      {activeHaloPos && (
+        <mesh position={[activeHaloPos[0], activeHaloPos[1] + 0.04, activeHaloPos[2]]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null}>
+          <ringGeometry args={[preset.seatW * 0.44, preset.seatW * 0.56, 28]} />
+          <meshBasicMaterial color="#6cb2ff" transparent opacity={0.85} toneMapped={false} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+/** Instanced patron silhouettes on occupied seats + optional highlighted 6'4" viewer directly in front of the zoomed seat. */
+function InstancedCrowd({
+  grid,
+  preset,
+  seats,
+  zoomedSeatId,
+  crowdMode,
+}: {
+  grid: SeatMapGrid;
+  preset: AuditoriumPreset;
+  seats: SeatCell[];
+  zoomedSeatId: string | null;
+  crowdMode: CrowdMode;
+}) {
+  const crowdRef = useRef<THREE.InstancedMesh>(null);
+  const tmpObj = useMemo(() => new THREE.Object3D(), []);
+  const patronGeo = useMemo(() => buildPatronSilhouetteGeometry(), []);
+  const patronMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#1f2433', roughness: 0.85 }), []);
+  const tallMat = useMemo(
+    () => new THREE.MeshStandardMaterial({ color: '#33415c', emissive: '#1b2a4a', emissiveIntensity: 0.35, roughness: 0.78 }),
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      patronGeo.dispose();
+      patronMat.dispose();
+      tallMat.dispose();
+    };
+  }, [patronGeo, patronMat, tallMat]);
+
+  const occupied = useMemo(
+    () => seats.filter((c) => c.state !== 'open' && c.state !== 'aisle'),
+    [seats],
+  );
+
+  const tallAhead = useMemo(() => {
+    if (crowdMode !== 'tall_ahead' || !zoomedSeatId) return null;
+    const zoomed = seats.find((c) => c.id === zoomedSeatId);
+    if (!zoomed || zoomed.rowIndex <= 0) return null;
+    const front = grid.cells.find((c) => c.rowIndex === zoomed.rowIndex - 1 && c.colIndex === zoomed.colIndex);
+    if (!front) return null;
+    const [x, y, z] = seatWorldPosition(front, grid.cols, preset);
+    const standing = grid.venueTemplate === 'arena' || grid.venueTemplate === 'hall';
+    const targetHeadTop = standing ? 1.88 : preset.eyeOffsetY + 0.30;
+    const scaleY = targetHeadTop / 1.285;
+    return { pos: [x, y, z] as [number, number, number], scaleY };
+  }, [crowdMode, zoomedSeatId, seats, grid.cells, grid.cols, grid.venueTemplate, preset]);
+
+  useEffect(() => {
+    const mesh = crowdRef.current;
+    if (!mesh) return;
+    occupied.forEach((cell, i) => {
+      const [x, y, z] = seatWorldPosition(cell, grid.cols, preset);
+      const h = seatHash(cell.rowIndex, cell.colIndex);
+      tmpObj.position.set(x, y, z);
+      tmpObj.rotation.set(0, (h - 0.5) * 0.24, 0);
+      tmpObj.scale.set(0.96 + h * 0.08, 0.94 + h * 0.12, 1);
+      tmpObj.updateMatrix();
+      mesh.setMatrixAt(i, tmpObj.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+  }, [occupied, grid.cols, preset, tmpObj]);
+
+  return (
+    <group>
+      {occupied.length > 0 && (
+        <instancedMesh
+          key={`crowd-${occupied.length}`}
+          ref={crowdRef}
+          args={[patronGeo, patronMat, occupied.length]}
+          raycast={() => null}
+        />
+      )}
+      {tallAhead && (
+        <mesh
+          geometry={patronGeo}
+          material={tallMat}
+          position={tallAhead.pos}
+          scale={[1.06, tallAhead.scaleY, 1.06]}
+          raycast={() => null}
+        />
+      )}
+    </group>
+  );
+}
+
+/** Rotatable 1:20 Tabletop Mixed Reality diorama rig supporting right-thumbstick X and ray-drag spin with dragGuard. */
+function TabletopMRRig({
+  dragGuard,
+  children,
+}: {
+  dragGuard: { current: boolean };
+  children: React.ReactNode;
+}) {
+  const turnRef = useRef<THREE.Group>(null);
+  const spinRef = useRef(0);
+  const dragRef = useRef<{ yaw: number; spin: number } | null>(null);
+  const right = useXRInputSourceState('controller', 'right');
+  const yawOf = (d: THREE.Vector3) => Math.atan2(d.x, -d.z);
+
+  useFrame((_, dt) => {
+    const stick = (right?.gamepad as Record<string, { xAxis?: number }> | undefined)?.['xr-standard-thumbstick'];
+    const x = stick?.xAxis ?? 0;
+    if (Math.abs(x) > 0.2) spinRef.current -= x * dt * 1.6;
+    if (turnRef.current) {
+      turnRef.current.rotation.y += (spinRef.current - turnRef.current.rotation.y) * Math.min(1, dt * 10);
+    }
+  });
+
+  return (
+    <group position={[0, 1.02, -0.78]} scale={0.055}>
+      <group
+        ref={turnRef}
+        onPointerDown={(e) => {
+          dragGuard.current = false;
+          dragRef.current = { yaw: yawOf(e.ray.direction), spin: spinRef.current };
+          (e.target as unknown as { setPointerCapture?: (id: number) => void } | null)?.setPointerCapture?.(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          if (!dragRef.current) return;
+          const d = yawOf(e.ray.direction) - dragRef.current.yaw;
+          if (Math.abs(d) > 0.02) dragGuard.current = true;
+          if (dragGuard.current) spinRef.current = dragRef.current.spin + d * 4;
+        }}
+        onPointerUp={() => {
+          dragRef.current = null;
+          setTimeout(() => {
+            dragGuard.current = false;
+          }, 0);
+        }}
+        onPointerCancel={() => {
+          dragRef.current = null;
+          dragGuard.current = false;
+        }}
+      >
+        {children}
+      </group>
+    </group>
+  );
+}
+
 function Auditorium({
   grid,
   preset,
   selectedSeatIds,
   compareSeatIds,
   hoverSeatId,
+  zoomedSeatId,
   isMR,
   dollhouseMode,
+  crowdMode,
+  immersion,
+  dragGuard,
   onSelectSeat,
   onHoverSeat,
 }: {
@@ -580,13 +1217,15 @@ function Auditorium({
   selectedSeatIds: string[];
   compareSeatIds: string[];
   hoverSeatId: string | null;
+  zoomedSeatId: string | null;
   isMR: boolean;
   dollhouseMode: boolean;
+  crowdMode: CrowdMode;
+  immersion: number;
+  dragGuard?: { current: boolean };
   onSelectSeat: (seatId: string) => void;
   onHoverSeat: (seatId: string | null) => void;
 }) {
-  const selected = useMemo(() => new Set(selectedSeatIds), [selectedSeatIds]);
-  const compared = useMemo(() => new Set(compareSeatIds), [compareSeatIds]);
   const { width, depth, screenW, screenH } = useMemo(
     () => computeAuditoriumDimensions(grid, preset),
     [grid, preset],
@@ -594,70 +1233,39 @@ function Auditorium({
   const template = grid.venueTemplate;
   const isArena = template === 'arena';
   const isHall = template === 'hall';
-
-  // Procedural screen / concert backdrop texture (self-hosted canvas, zero CDN assets).
-  const screenTex = useMemo(() => {
-    if (typeof document === 'undefined') return null;
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 256;
-    const ctx = c.getContext('2d');
-    if (!ctx) return null;
-
-    const g = ctx.createRadialGradient(256, 120, 24, 256, 128, 300);
-    if (isArena) {
-      g.addColorStop(0, '#325ea8');
-      g.addColorStop(0.45, '#1d2754');
-      g.addColorStop(1, '#090b16');
-    } else if (isHall) {
-      g.addColorStop(0, '#6a4122');
-      g.addColorStop(0.5, '#2b1b1e');
-      g.addColorStop(1, '#0d0a12');
-    } else {
-      g.addColorStop(0, '#2d5284');
-      g.addColorStop(0.55, '#16243d');
-      g.addColorStop(1, '#0a0d16');
-    }
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 512, 256);
-
-    // Subtle widescreen letterbox or concert light beams
-    if (!isArena && !isHall) {
-      ctx.fillStyle = 'rgba(0,0,0,0.48)';
-      ctx.fillRect(0, 0, 512, 20);
-      ctx.fillRect(0, 236, 512, 20);
-    } else {
-      ctx.strokeStyle = isArena ? 'rgba(108, 178, 255, 0.24)' : 'rgba(255, 194, 102, 0.22)';
-      ctx.lineWidth = 2;
-      for (let i = -2; i <= 2; i++) {
-        ctx.beginPath();
-        ctx.moveTo(256 + i * 74, 0);
-        ctx.lineTo(256 + i * 118, 256);
-        ctx.stroke();
-      }
-    }
-
-    ctx.fillStyle = 'rgba(238, 244, 255, 0.42)';
-    ctx.font = '600 18px Inter, system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(grid.screenLabel, 256, 134);
-
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  }, [grid.screenLabel, isArena, isHall]);
+  const immersionVis = useMemo(
+    () => computeImmersionVisuals(immersion, isMR, dollhouseMode),
+    [immersion, isMR, dollhouseMode],
+  );
 
   const seats = useMemo(() => grid.cells.filter((c) => c.state !== 'aisle'), [grid.cells]);
   const backZ = depth - 1;
   const screenTarget = useMemo(() => new THREE.Object3D(), []);
   const screenBounceColor = isArena ? '#7eb6ff' : isHall ? '#ffb866' : '#ff9d5c';
+  const shellTransparent = immersionVis.shellOpacity < 0.99;
+  const riserTransparent = immersionVis.riserOpacity < 0.99;
 
   return (
     <group>
       {!isMR && <fog attach="fog" args={['#08080e', dollhouseMode ? 28 : 18, dollhouseMode ? 68 : 48]} />}
-      <ambientLight intensity={dollhouseMode ? 0.46 : isArena ? 0.38 : 0.22} />
-      <hemisphereLight args={['#3a3552', '#0b0b12', dollhouseMode ? 0.55 : 0.38]} />
-      <directionalLight position={[0, 12, 9]} intensity={dollhouseMode ? 0.65 : 0.42} />
+
+      {/* Smooth MR -> VR dark enclosure dome inside single immersive-ar session */}
+      {isMR && immersionVis.backdropOpacity > 0.01 && (
+        <mesh raycast={() => null} renderOrder={-1}>
+          <sphereGeometry args={[Math.max(48, depth * 2), 24, 16]} />
+          <meshBasicMaterial
+            color="#090a12"
+            side={THREE.BackSide}
+            transparent
+            opacity={immersionVis.backdropOpacity}
+            depthWrite={false}
+          />
+        </mesh>
+      )}
+
+      <ambientLight intensity={(dollhouseMode ? 0.46 : isArena ? 0.38 : 0.22) * immersionVis.ambientScale} />
+      <hemisphereLight args={['#3a3552', '#0b0b12', (dollhouseMode ? 0.55 : 0.38) * immersionVis.ambientScale]} />
+      <directionalLight position={[0, 12, 9]} intensity={(dollhouseMode ? 0.65 : 0.42) * immersionVis.ambientScale} />
 
       {/* Warm cinema/stage bounce light thrown back onto the seating rows */}
       <primitive object={screenTarget} position={[0, 0.5, depth * 0.6]} />
@@ -671,16 +1279,26 @@ function Auditorium({
         color={screenBounceColor}
         decay={1.6}
       />
-      <pointLight position={[0, 6.8, depth * 0.5]} intensity={5.5} distance={depth} color="#4d5d9c" />
+      <pointLight position={[0, 6.8, depth * 0.5]} intensity={5.5 * immersionVis.ambientScale} distance={depth} color="#4d5d9c" />
 
-      {/* Volumetric cinema projector light cone */}
-      {!isMR && !isArena && !isHall && <ProjectorBeam backZ={backZ} screenW={screenW} />}
+      {/* Volumetric cinema projector light cone or sweeping concert truss beams */}
+      {!isArena && !isHall && immersionVis.beamOpacity > 0.02 && (
+        <ProjectorBeam backZ={backZ} screenW={screenW} opacity={immersionVis.beamOpacity} />
+      )}
+      {(isArena || isHall) && immersionVis.beamOpacity > 0.02 && (
+        <StageLightBeams width={screenW} variant={isArena ? 'arena' : 'hall'} opacity={immersionVis.beamOpacity} />
+      )}
 
-      {/* Floor & stepped risers (minimal/translucent in Mixed Reality passthrough so the real room surrounds the stage) */}
-      {(!isMR || dollhouseMode) && (
+      {/* Floor & stepped risers (minimal/translucent in Mixed Reality passthrough until immersion dial rises) */}
+      {(!isMR || dollhouseMode || immersionVis.showShell) && (
         <mesh position={[0, -0.05, depth / 2 - 1]} receiveShadow>
           <boxGeometry args={[width + 1.4, 0.1, depth + 2.4]} />
-          <meshStandardMaterial color={dollhouseMode ? '#1b2030' : '#131118'} roughness={0.92} />
+          <meshStandardMaterial
+            color={dollhouseMode ? '#1b2030' : '#131118'}
+            roughness={0.92}
+            transparent={isMR && !dollhouseMode && shellTransparent}
+            opacity={isMR && !dollhouseMode ? immersionVis.shellOpacity : 1}
+          />
         </mesh>
       )}
 
@@ -716,8 +1334,8 @@ function Auditorium({
               <meshStandardMaterial
                 color={isArena ? '#181c2b' : '#1d1a24'}
                 roughness={0.88}
-                transparent={isMR && !dollhouseMode}
-                opacity={isMR && !dollhouseMode ? 0.55 : 1}
+                transparent={riserTransparent}
+                opacity={immersionVis.riserOpacity}
               />
             </mesh>
             {/* Illuminated LED step lights along center & outer aisle edges */}
@@ -735,8 +1353,8 @@ function Auditorium({
         );
       })}
 
-      {/* Single-sided inward-facing auditorium shell: fully enclosed when seated inside, cleanly cutaway in Overview & 1:20 Dollhouse */}
-      {!isMR && (
+      {/* Single-sided inward-facing auditorium shell: fully enclosed in VR/flat, smoothly fades in with MR immersion dial */}
+      {immersionVis.showShell && (
         <>
           {[-1, 1].map((side) => (
             <group key={side} position={[side * (width / 2), 0, 0]}>
@@ -745,7 +1363,12 @@ function Auditorium({
                 rotation={[0, side === -1 ? Math.PI / 2 : -Math.PI / 2, 0]}
               >
                 <planeGeometry args={[depth + 2.4, 9.6]} />
-                <meshStandardMaterial color={isHall ? '#1a1417' : isArena ? '#101420' : '#120f17'} roughness={0.95} />
+                <meshStandardMaterial
+                  color={isHall ? '#1a1417' : isArena ? '#101420' : '#120f17'}
+                  roughness={0.95}
+                  transparent={shellTransparent}
+                  opacity={immersionVis.shellOpacity}
+                />
               </mesh>
               {(!dollhouseMode || side === -1) &&
                 Array.from({ length: Math.floor(depth / 2.6) }, (_, i) => (
@@ -755,37 +1378,69 @@ function Auditorium({
                       <meshStandardMaterial
                         color={isArena ? (i % 2 ? '#182033' : '#1e273e') : i % 2 ? '#241d2e' : '#2b2236'}
                         roughness={1}
+                        transparent={shellTransparent}
+                        opacity={immersionVis.shellOpacity}
                       />
                     </mesh>
                     <mesh position={[-side * 0.05, 2.5, 0]}>
                       <boxGeometry args={[0.08, 0.44, 0.22]} />
-                      <meshBasicMaterial color={isArena ? '#8ec5ff' : '#ffcf8a'} toneMapped={false} />
+                      <meshBasicMaterial
+                        color={isArena ? '#8ec5ff' : '#ffcf8a'}
+                        toneMapped={false}
+                        transparent={shellTransparent}
+                        opacity={immersionVis.shellOpacity}
+                      />
                     </mesh>
                   </group>
                 ))}
             </group>
           ))}
-          <pointLight position={[-width / 2 + 0.7, 2.6, depth * 0.38]} intensity={1.7} distance={7} color={isArena ? '#6cb2ff' : '#ffb070'} />
-          <pointLight position={[width / 2 - 0.7, 2.6, depth * 0.38]} intensity={1.7} distance={7} color={isArena ? '#6cb2ff' : '#ffb070'} />
+          <pointLight
+            position={[-width / 2 + 0.7, 2.6, depth * 0.38]}
+            intensity={1.7 * immersionVis.shellOpacity}
+            distance={7}
+            color={isArena ? '#6cb2ff' : '#ffb070'}
+          />
+          <pointLight
+            position={[width / 2 - 0.7, 2.6, depth * 0.38]}
+            intensity={1.7 * immersionVis.shellOpacity}
+            distance={7}
+            color={isArena ? '#6cb2ff' : '#ffb070'}
+          />
           {/* Back wall & ceiling face inward only so overview & dollhouse orbit views never clip */}
           <mesh position={[0, 4.6, backZ + 1]} rotation={[0, Math.PI, 0]}>
             <planeGeometry args={[width + 1.4, 9.6]} />
-            <meshStandardMaterial color="#0f0d14" roughness={0.95} />
+            <meshStandardMaterial
+              color="#0f0d14"
+              roughness={0.95}
+              transparent={shellTransparent}
+              opacity={immersionVis.shellOpacity}
+            />
           </mesh>
           <mesh position={[0, 9.3, depth / 2 - 1]} rotation={[Math.PI / 2, 0, 0]}>
             <planeGeometry args={[width + 1.4, depth + 2.4]} />
-            <meshStandardMaterial color="#0b0a0f" roughness={0.95} />
+            <meshStandardMaterial
+              color="#0b0a0f"
+              roughness={0.95}
+              transparent={shellTransparent}
+              opacity={immersionVis.shellOpacity}
+            />
           </mesh>
           {!isArena && (
             <mesh position={[0, 6.8, backZ + 0.85]}>
               <boxGeometry args={[0.52, 0.3, 0.1]} />
-              <meshBasicMaterial color="#fff2dc" toneMapped={false} />
+              <meshBasicMaterial
+                color="#fff2dc"
+                toneMapped={false}
+                transparent={shellTransparent}
+                opacity={immersionVis.shellOpacity}
+              />
             </mesh>
           )}
         </>
       )}
 
-      {/* Stage / Arena Rig / Cinema Proscenium with velvet curtains & animated feature screen */}
+      {/* Stage / Arena Rig / Cinema Proscenium with velvet curtains & animated zero-asset GLSL stage screens */}
       {isArena ? (
         <group position={[0, 0.8, -0.8]}>
           {/* Concert arena stage deck */}
@@ -798,11 +1453,8 @@ function Auditorium({
             <boxGeometry args={[screenW, 0.06, 0.08]} />
             <meshBasicMaterial color="#6cb2ff" toneMapped={false} />
           </mesh>
-          {/* Main concert LED backdrop */}
-          <mesh position={[0, 3.4, -1.5]}>
-            <planeGeometry args={[screenW * 0.92, screenH]} />
-            <meshStandardMaterial map={screenTex ?? undefined} color="#ffffff" emissive="#3c73ba" emissiveIntensity={0.55} />
-          </mesh>
+          {/* Animated concert LED backdrop */}
+          <ConcertBackdropShader width={screenW * 0.92} height={screenH} position={[0, 3.4, -1.5]} variant="arena" />
           {/* Overhead lighting truss + luminous concert cans */}
           <mesh position={[0, 6.4, 0.6]}>
             <boxGeometry args={[screenW * 0.95, 0.22, 0.22]} />
@@ -831,10 +1483,8 @@ function Auditorium({
             <boxGeometry args={[screenW - 0.5, 0.05, 0.06]} />
             <meshBasicMaterial color="#ffc266" toneMapped={false} />
           </mesh>
-          <mesh position={[0, 3.1, -1.35]}>
-            <planeGeometry args={[screenW * 0.88, screenH]} />
-            <meshStandardMaterial map={screenTex ?? undefined} color="#ffffff" emissive="#8c582a" emissiveIntensity={0.45} />
-          </mesh>
+          {/* Animated warm concert hall backdrop */}
+          <ConcertBackdropShader width={screenW * 0.88} height={screenH} position={[0, 3.1, -1.35]} variant="hall" />
           <Curtain x={-screenW / 2 - 0.25} height={6.6} />
           <Curtain x={screenW / 2 + 0.25} height={6.6} />
         </group>
@@ -853,64 +1503,29 @@ function Auditorium({
         </group>
       )}
 
-      {/* Upholstered auditorium seats with reclined backrests, armrests & interactive hover halo */}
-      {seats.map((cell) => {
-        const [x, y, z] = seatWorldPosition(cell, grid.cols, preset);
-        const isSel = selected.has(cell.id);
-        const isComp = compared.has(cell.id);
-        const canClick = cell.state === 'open';
-        const isHov = canClick && hoverSeatId === cell.id && !isSel;
-        const color = isHov ? '#9ad1ff' : seatColor(cell, isSel, isComp);
-        const emissive = isSel ? '#6cb2ff' : isHov ? '#6cb2ff' : isComp ? '#146c3f' : '#000000';
-        const emissiveIntensity = isSel ? 0.55 : isHov ? 0.46 : isComp ? 0.35 : 0;
-        return (
-          <group
-            key={cell.id}
-            position={[x, y + (isHov ? 0.04 : 0), z]}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (canClick) onSelectSeat(cell.id);
-            }}
-            onPointerOver={(e) => {
-              if (!canClick) return;
-              e.stopPropagation();
-              onHoverSeat(cell.id);
-              if (typeof document !== 'undefined') document.body.style.cursor = 'pointer';
-            }}
-            onPointerOut={(e) => {
-              if (!canClick) return;
-              e.stopPropagation();
-              onHoverSeat(null);
-              if (typeof document !== 'undefined') document.body.style.cursor = '';
-            }}
-          >
-            <mesh position={[0, 0.24, -0.02]}>
-              <boxGeometry args={[preset.seatW - 0.1, 0.16, preset.seatD - 0.06]} />
-              <meshStandardMaterial
-                color={color}
-                emissive={emissive}
-                emissiveIntensity={emissiveIntensity}
-                roughness={0.7}
-              />
-            </mesh>
-            <mesh position={[0, 0.6, preset.seatD * 0.38]} rotation={[-0.12, 0, 0]}>
-              <boxGeometry args={[preset.seatW - 0.1, 0.66, 0.16]} />
-              <meshStandardMaterial
-                color={color}
-                emissive={emissive}
-                emissiveIntensity={emissiveIntensity * 0.9}
-                roughness={0.7}
-              />
-            </mesh>
-            {[-1, 1].map((side) => (
-              <mesh key={side} position={[side * (preset.seatW / 2 - 0.02), 0.36, 0.02]}>
-                <boxGeometry args={[0.06, 0.1, preset.seatD - 0.04]} />
-                <meshStandardMaterial color="#17151d" roughness={0.62} />
-              </mesh>
-            ))}
-          </group>
-        );
-      })}
+      {/* 2-draw-call instanced auditorium seats (upholstery + armrests) */}
+      <InstancedCinemaSeats
+        grid={grid}
+        preset={preset}
+        seats={seats}
+        selectedSeatIds={selectedSeatIds}
+        compareSeatIds={compareSeatIds}
+        hoverSeatId={hoverSeatId}
+        dragGuard={dragGuard}
+        onSelectSeat={onSelectSeat}
+        onHoverSeat={onHoverSeat}
+      />
+
+      {/* Optional instanced audience silhouettes + 6'4" viewer obstruction check */}
+      {crowdMode !== 'off' && (
+        <InstancedCrowd
+          grid={grid}
+          preset={preset}
+          seats={seats}
+          zoomedSeatId={zoomedSeatId}
+          crowdMode={crowdMode}
+        />
+      )}
     </group>
   );
 }
@@ -919,8 +1534,12 @@ interface SceneContentProps extends Cinema3DViewerProps {
   preset: AuditoriumPreset;
   dollhouseMode: boolean;
   hoverSeatId: string | null;
+  crowdMode: CrowdMode;
+  immersion: number;
   onHoverSeat: (seatId: string | null) => void;
   onToggleDollhouse: () => void;
+  onCycleCrowd: () => void;
+  onChangeImmersion: (next: number) => void;
 }
 
 function SceneContent(props: SceneContentProps) {
@@ -928,6 +1547,7 @@ function SceneContent(props: SceneContentProps) {
   const inXR = xrMode != null;
   const isMR = xrMode === 'immersive-ar';
   const tabletopMR = isMR && props.dollhouseMode;
+  const dragGuard = useRef(false);
 
   const auditorium = (
     <Auditorium
@@ -936,8 +1556,12 @@ function SceneContent(props: SceneContentProps) {
       selectedSeatIds={props.selectedSeatIds}
       compareSeatIds={props.compareSeatIds ?? []}
       hoverSeatId={props.hoverSeatId}
+      zoomedSeatId={props.zoomedSeatId}
       isMR={isMR}
       dollhouseMode={props.dollhouseMode}
+      crowdMode={props.crowdMode}
+      immersion={props.immersion}
+      dragGuard={dragGuard}
       onSelectSeat={props.onSelectSeat}
       onHoverSeat={props.onHoverSeat}
     />
@@ -946,13 +1570,7 @@ function SceneContent(props: SceneContentProps) {
   return (
     <>
       {!isMR && <color attach="background" args={['#090a12']} />}
-      {tabletopMR ? (
-        <group position={[0, 1.02, -0.78]} scale={0.055}>
-          {auditorium}
-        </group>
-      ) : (
-        auditorium
-      )}
+      {tabletopMR ? <TabletopMRRig dragGuard={dragGuard}>{auditorium}</TabletopMRRig> : auditorium}
       {inXR ? (
         <VRRig
           grid={props.grid}
@@ -963,9 +1581,13 @@ function SceneContent(props: SceneContentProps) {
           zoomedSeatId={props.zoomedSeatId}
           isMR={isMR}
           dollhouseMode={props.dollhouseMode}
+          crowdMode={props.crowdMode}
+          immersion={props.immersion}
           onToggleDollhouse={props.onToggleDollhouse}
           onPickBest={props.onPickBest}
           onExitZoom={props.onExitZoom}
+          onCycleCrowd={props.onCycleCrowd}
+          onChangeImmersion={props.onChangeImmersion}
         />
       ) : (
         <FlatCameraRig grid={props.grid} preset={props.preset} zoomedSeatId={props.zoomedSeatId} dollhouseMode={props.dollhouseMode} />
@@ -1000,6 +1622,11 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
   const hudHidden = Boolean(props.hudHidden);
   const isEmbedded = props.mode === 'embedded';
 
+  const [crowdMode, setCrowdMode] = useState<CrowdMode>('off');
+  const [immersion, setImmersion] = useState(0);
+  const [dragHintDismissed, setDragHintDismissed] = useState(false);
+  const dragStartRef = useRef<{ x: number; y: number } | null>(null);
+
   // Switching to another seat glides directly out of 1:20 dollhouse into 1:1 first-person view.
   useEffect(() => {
     setDollhouseMode(false);
@@ -1015,6 +1642,10 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
     setDollhouseMode(false);
     setHoverSeatId(null);
     props.onSelectSeat(seatId);
+  };
+
+  const handleCycleCrowd = () => {
+    setCrowdMode((m) => nextCrowdMode(m));
   };
 
   const preset = useMemo(
@@ -1036,6 +1667,31 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
     () => (activeSeat ? computePresetOpticalMetrics(activeSeat, props.grid, preset) : null),
     [activeSeat, props.grid, preset],
   );
+
+  const activeObstruction = useMemo(
+    () => (activeSeat ? computeCrowdObstruction(activeSeat, props.grid, preset, crowdMode) : null),
+    [activeSeat, props.grid, preset, crowdMode],
+  );
+
+  const upgradeCandidate = useMemo(
+    () => (props.zoomedSeatId ? findBetterSeatUpgrade(props.zoomedSeatId, props.grid, preset) : null),
+    [props.zoomedSeatId, props.grid, preset],
+  );
+
+  const handleCompareUpgrade = () => {
+    if (!props.zoomedSeatId || !upgradeCandidate || !props.onToggleCompare) return;
+    const curId = props.zoomedSeatId;
+    const targetId = upgradeCandidate.seatId;
+    let count = compareSeatIds.length;
+    if (!compareSeatIds.includes(curId) && count < 3) {
+      props.onToggleCompare(curId);
+      count += 1;
+    }
+    if (!compareSeatIds.includes(targetId) && count < 3) {
+      props.onToggleCompare(targetId);
+    }
+    handleSelectSeat(targetId);
+  };
 
   const hoveredSeat = useMemo(
     () => (hoverSeatId ? props.grid.cells.find((c) => c.id === hoverSeatId) ?? null : null),
@@ -1107,6 +1763,22 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
       data-venue-template={props.grid.venueTemplate}
       data-hud-hidden={hudHidden ? 'true' : 'false'}
       data-dollhouse={dollhouseMode ? 'true' : 'false'}
+      data-crowd-mode={crowdMode}
+      data-immersion={immersion.toFixed(2)}
+      onPointerDown={(e) => {
+        if (!dragHintDismissed) dragStartRef.current = { x: e.clientX, y: e.clientY };
+      }}
+      onPointerMove={(e) => {
+        if (dragHintDismissed || !dragStartRef.current) return;
+        const dist = Math.hypot(e.clientX - dragStartRef.current.x, e.clientY - dragStartRef.current.y);
+        if (dist > 8) {
+          setDragHintDismissed(true);
+          dragStartRef.current = null;
+        }
+      }}
+      onPointerUp={() => {
+        dragStartRef.current = null;
+      }}
       style={{
         width: '100%',
         height: isEmbedded ? 340 : '100%',
@@ -1128,8 +1800,12 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
             preset={preset}
             dollhouseMode={dollhouseMode}
             hoverSeatId={hoverSeatId}
+            crowdMode={crowdMode}
+            immersion={immersion}
             onHoverSeat={setHoverSeatId}
             onToggleDollhouse={() => setDollhouseMode((d) => !d)}
+            onCycleCrowd={handleCycleCrowd}
+            onChangeImmersion={setImmersion}
             onSelectSeat={handleSelectSeat}
           />
         </XR>
@@ -1216,6 +1892,39 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
                   </div>
                 )}
 
+                <div className="bs-hud-inline-actions">
+                  <button
+                    type="button"
+                    className={`bs-hud-chip-btn${crowdMode !== 'off' ? ' bs-hud-chip-btn-active' : ''}`}
+                    onClick={handleCycleCrowd}
+                    aria-label={`Audience mode: ${crowdModeLabel(crowdMode, props.grid.venueTemplate)}. Click to cycle.`}
+                    data-testid="toggle-crowd"
+                  >
+                    <UsersIcon size={12} />
+                    {crowdModeLabel(crowdMode, props.grid.venueTemplate)}
+                  </button>
+                  {crowdMode !== 'off' && activeObstruction?.label && (
+                    <span
+                      className={`bs-hud-occlusion-pill${activeObstruction.occludedPct === 0 ? ' bs-hud-occlusion-clear' : ''}`}
+                      data-testid="crowd-obstruction-pill"
+                    >
+                      {activeObstruction.label}
+                    </span>
+                  )}
+                  {props.zoomedSeatId && upgradeCandidate && props.onToggleCompare && (
+                    <button
+                      type="button"
+                      className="bs-hud-chip-btn bs-hud-chip-btn-upgrade"
+                      onClick={handleCompareUpgrade}
+                      aria-label={`Compare better seat ${upgradeCandidate.seatId} (+${upgradeCandidate.scoreDelta})`}
+                      data-testid="compare-upgrade-seat"
+                    >
+                      <SparkleUpIcon size={12} />
+                      Compare {upgradeCandidate.seatId} (+{upgradeCandidate.scoreDelta})
+                    </button>
+                  )}
+                </div>
+
                 <span className="bs-hud-sub">
                   {activeScore ? `${activeScore.reason} · ${props.venueName}` : `${props.showTitle} · ${props.venueName}`}
                 </span>
@@ -1230,7 +1939,7 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
               </span>
             </div>
 
-            {/* Bottom centered Meta Horizon OS floating control dock + hover preview pill + window grab bar */}
+            {/* Bottom centered Meta Horizon OS floating control dock + hover preview pill + drag hint + window grab bar */}
             <div className="bs-horizon-dock-wrap">
               {hoveredSeat && hoveredScore && hoveredMetrics && (
                 <div className="bs-hud-hover-pill" role="status" data-testid="seat-hover-pill">
@@ -1239,6 +1948,12 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
                   <span>· {hoveredMetrics.screenFovDeg}° FOV</span>
                   <span>· {hoveredMetrics.thxBand}</span>
                   <span className="bs-hud-label-desktop">· Click to sit</span>
+                </div>
+              )}
+
+              {!hoveredSeat && props.zoomedSeatId && !dollhouseMode && !dragHintDismissed && (
+                <div className="bs-hud-drag-hint" data-testid="drag-look-hint">
+                  Drag to look around
                 </div>
               )}
 
