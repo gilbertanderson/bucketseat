@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { SeatCell, SeatMapGrid } from '../../shared/schema';
 import { scoreSeatCell } from '../../shared/scoring';
+import { safeMergeGeometries } from '../three/geometryUtils';
 import {
   computeAuditoriumDimensions,
   computePresetOpticalMetrics,
@@ -253,31 +253,132 @@ export function findBetterSeatUpgrade(
 }
 
 /**
- * Stylized low-poly seated patron silhouette (head + shoulders + torso) merged into a single
- * non-indexed BufferGeometry for 1-draw-call instanced crowd rendering.
+ * Smooth organic seated patron silhouette built via LatheGeometry (natural head/cranium,
+ * tapered neck, rounded shoulders, contoured torso & natural upper arms) merged into 1 draw call.
  */
 export function buildPatronSilhouetteGeometry(): THREE.BufferGeometry {
-  const head = new THREE.SphereGeometry(0.105, 10, 8);
-  head.translate(0, 1.18, 0.04);
+  const headPts = [
+    new THREE.Vector2(0.004, 1.035),
+    new THREE.Vector2(0.048, 1.05),
+    new THREE.Vector2(0.072, 1.08),
+    new THREE.Vector2(0.098, 1.135),
+    new THREE.Vector2(0.106, 1.19),
+    new THREE.Vector2(0.098, 1.245),
+    new THREE.Vector2(0.068, 1.282),
+    new THREE.Vector2(0.004, 1.298),
+  ];
+  const head = new THREE.LatheGeometry(headPts, 10);
+  head.scale(0.95, 1.0, 1.04);
+  head.translate(0, 0, 0.04);
+  head.computeVertexNormals();
 
-  const shoulders = new THREE.CylinderGeometry(0.19, 0.22, 0.36, 10);
-  shoulders.scale(1, 1, 0.55);
-  shoulders.translate(0, 0.88, 0.08);
+  const bodyPts = [
+    new THREE.Vector2(0.004, 0.36),
+    new THREE.Vector2(0.165, 0.38),
+    new THREE.Vector2(0.185, 0.56),
+    new THREE.Vector2(0.205, 0.78),
+    new THREE.Vector2(0.232, 0.94),
+    new THREE.Vector2(0.21, 1.005),
+    new THREE.Vector2(0.135, 1.035),
+    new THREE.Vector2(0.056, 1.055),
+    new THREE.Vector2(0.048, 1.08),
+    new THREE.Vector2(0.004, 1.085),
+  ];
+  const body = new THREE.LatheGeometry(bodyPts, 10);
+  body.scale(1.04, 1.0, 0.58);
+  body.translate(0, 0, 0.065);
+  body.computeVertexNormals();
 
-  const torso = new THREE.CylinderGeometry(0.17, 0.18, 0.38, 10);
-  torso.scale(1, 1, 0.62);
-  torso.translate(0, 0.56, 0.08);
+  const merged = safeMergeGeometries([head, body], 'patron-silhouette');
+  merged.computeBoundingSphere();
+  return merged;
+}
 
-  const parts = [head, shoulders, torso];
-  const nonIndexed = parts.map((g) => g.toNonIndexed());
-  parts.forEach((g) => g.dispose());
+/**
+ * Organic concert crowd silhouette with a raised cheering arm for dramatic backlit rim-light variety.
+ */
+export function buildCheeringPatronGeometry(): THREE.BufferGeometry {
+  const base = buildPatronSilhouetteGeometry();
+  const armCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.19, 0.95, 0.06),
+    new THREE.Vector3(0.26, 1.16, 0.04),
+    new THREE.Vector3(0.22, 1.42, 0.02),
+    new THREE.Vector3(0.19, 1.56, 0.01),
+  ]);
+  const arm = new THREE.TubeGeometry(armCurve, 7, 0.042, 5, false);
+  const hand = new THREE.SphereGeometry(0.048, 6, 5);
+  hand.scale(0.85, 1.15, 0.75);
+  hand.translate(0.19, 1.57, 0.01);
 
-  const merged = mergeGeometries(nonIndexed);
-  nonIndexed.forEach((g) => g.dispose());
-  if (!merged) {
-    throw new Error('Failed to merge patron silhouette geometry');
+  const merged = safeMergeGeometries([base, arm, hand], 'cheering-patron');
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+/**
+ * Smooth full-body organic stage musician silhouette (sculpted stance legs, pelvis, tapered torso,
+ * rounded shoulders, neck, contoured head, and bent performance arms) — zero blocky primitives.
+ */
+export function buildPerformerSilhouetteGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+
+  // Head + neck
+  const headPts = [
+    new THREE.Vector2(0.004, 1.48),
+    new THREE.Vector2(0.052, 1.51),
+    new THREE.Vector2(0.082, 1.56),
+    new THREE.Vector2(0.105, 1.63),
+    new THREE.Vector2(0.102, 1.71),
+    new THREE.Vector2(0.065, 1.765),
+    new THREE.Vector2(0.004, 1.78),
+  ];
+  const head = new THREE.LatheGeometry(headPts, 14);
+  head.scale(0.92, 1.0, 1.06);
+  head.computeVertexNormals();
+  parts.push(head);
+
+  // Sculpted torso jacket / shoulders tapering to hips
+  const torsoPts = [
+    new THREE.Vector2(0.004, 0.84),
+    new THREE.Vector2(0.16, 0.87),
+    new THREE.Vector2(0.145, 1.04),
+    new THREE.Vector2(0.175, 1.24),
+    new THREE.Vector2(0.225, 1.38),
+    new THREE.Vector2(0.195, 1.46),
+    new THREE.Vector2(0.11, 1.495),
+    new THREE.Vector2(0.058, 1.515),
+    new THREE.Vector2(0.004, 1.52),
+  ];
+  const torso = new THREE.LatheGeometry(torsoPts, 16);
+  torso.scale(1.06, 1.0, 0.56);
+  torso.computeVertexNormals();
+  parts.push(torso);
+
+  // Natural wide concert stance legs
+  for (const side of [-1, 1]) {
+    const legCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.095, 0.9, 0),
+      new THREE.Vector3(side * 0.115, 0.48, side === 1 ? -0.04 : 0.03),
+      new THREE.Vector3(side * 0.135, 0.02, side === 1 ? -0.06 : 0.04),
+    ]);
+    parts.push(new THREE.TubeGeometry(legCurve, 10, 0.068, 9, false));
   }
-  merged.computeVertexNormals();
+
+  // Bent performance arms cradling instrument / microphone
+  const leftArm = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.21, 1.41, 0),
+    new THREE.Vector3(-0.27, 1.18, 0.06),
+    new THREE.Vector3(-0.12, 1.08, 0.2),
+  ]);
+  const rightArm = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.21, 1.41, 0),
+    new THREE.Vector3(0.26, 1.2, 0.08),
+    new THREE.Vector3(0.08, 1.12, 0.22),
+  ]);
+  parts.push(new THREE.TubeGeometry(leftArm, 10, 0.048, 8, false));
+  parts.push(new THREE.TubeGeometry(rightArm, 10, 0.048, 8, false));
+
+  const merged = safeMergeGeometries(parts, 'performer-silhouette');
   merged.computeBoundingSphere();
   return merged;
 }

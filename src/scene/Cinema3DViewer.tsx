@@ -25,6 +25,14 @@ import {
   TheaterHallEnvironment,
 } from '../three/VenueEnvironments';
 import {
+  CinematicPostProcessing,
+  VenueEnvironmentMap,
+  WallSconceAsset,
+  type SconcePlacement,
+} from '../three/AssetRendering';
+import { buildFlutedCurtainGeometry } from '../three/geometryUtils';
+import { createRimLitMaterial, tileTexture, usePbrTextures } from '../three/pbrAssets';
+import {
   CubeScaleIcon,
   EyeIcon,
   EyeOffIcon,
@@ -730,6 +738,7 @@ function InstancedCinemaSeats({
   const upRef = useRef<THREE.InstancedMesh>(null);
   const armRef = useRef<THREE.InstancedMesh>(null);
   const geos = useMemo(() => buildCinemaSeatGeometries(preset), [preset]);
+  const pbr = usePbrTextures();
 
   useEffect(
     () => () => {
@@ -792,6 +801,8 @@ function InstancedCinemaSeats({
       <instancedMesh
         ref={upRef}
         args={[geos.upholstery, undefined, seats.length]}
+        castShadow
+        receiveShadow
         onClick={handleClick}
         onPointerMove={handleMove}
         onPointerOut={() => {
@@ -799,10 +810,23 @@ function InstancedCinemaSeats({
           if (typeof document !== 'undefined') document.body.style.cursor = '';
         }}
       >
-        <meshStandardMaterial color="#ffffff" roughness={0.68} metalness={0.05} />
+        <meshStandardMaterial
+          color="#ffffff"
+          roughness={0.78}
+          metalness={0.04}
+          normalMap={pbr?.fabricNor}
+          normalScale={new THREE.Vector2(0.36, 0.36)}
+          roughnessMap={pbr?.fabricArm}
+        />
       </instancedMesh>
-      <instancedMesh ref={armRef} args={[geos.armrests, undefined, seats.length]} raycast={() => null}>
-        <meshStandardMaterial color="#17151f" roughness={0.58} metalness={0.18} />
+      <instancedMesh ref={armRef} args={[geos.armrests, undefined, seats.length]} receiveShadow raycast={() => null}>
+        <meshStandardMaterial
+          color="#1b1824"
+          roughness={0.42}
+          metalness={0.28}
+          normalMap={pbr?.metalNor}
+          normalScale={new THREE.Vector2(0.16, 0.16)}
+        />
       </instancedMesh>
     </group>
   );
@@ -824,13 +848,30 @@ function InstancedCrowd({
 }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const geo = useMemo(() => buildPatronSilhouetteGeometry(), []);
-  useEffect(() => () => geo.dispose(), [geo]);
+  const rimMat = useMemo(
+    () =>
+      createRimLitMaterial({
+        color: '#ffffff',
+        rimColor: grid.venueTemplate === 'arena' ? '#ff9d56' : '#ffd294',
+        rimIntensity: grid.venueTemplate === 'arena' ? 0.34 : 0.36,
+        rimPower: grid.venueTemplate === 'arena' ? 3.3 : 2.9,
+        roughness: 0.86,
+      }),
+    [grid.venueTemplate],
+  );
+  useEffect(() => () => {
+    geo.dispose();
+    rimMat.dispose();
+  }, [geo, rimMat]);
 
   const patrons = useMemo(() => {
     if (crowdMode === 'off') return [];
     const active = zoomedSeatId ? grid.cells.find((c) => c.id === zoomedSeatId) ?? null : null;
     const out: Array<{ x: number; y: number; z: number; scaleY: number; color: string }> = [];
-    const tones = ['#232433', '#2e2236', '#1f2836', '#33242b'];
+    const tones =
+      grid.venueTemplate === 'arena'
+        ? ['#14101d', '#1c1122', '#12131f', '#1f1219']
+        : ['#232433', '#2e2236', '#1f2836', '#33242b'];
     for (const c of seats) {
       if (active && c.id === active.id) continue;
       const isFront = active && c.rowIndex === active.rowIndex - 1 && c.colIndex === active.colIndex;
@@ -865,11 +906,7 @@ function InstancedCrowd({
 
   if (patrons.length === 0) return null;
 
-  return (
-    <instancedMesh ref={ref} args={[geo, undefined, patrons.length]} raycast={() => null}>
-      <meshStandardMaterial color="#ffffff" roughness={0.82} />
-    </instancedMesh>
-  );
+  return <instancedMesh ref={ref} args={[geo, rimMat, patrons.length]} raycast={() => null} />;
 }
 
 function Auditorium({
@@ -940,13 +977,50 @@ function Auditorium({
   const backZ = depth - 1;
   const screenTarget = useMemo(() => new THREE.Object3D(), []);
   const screenBounceColor = isArena ? '#ff8b66' : isHall ? '#ffc273' : '#ff9d5c';
+  const pbr = usePbrTextures();
+
+  const carpetDiff = useMemo(() => tileTexture(pbr?.carpetDiff, 6, 8), [pbr?.carpetDiff]);
+  const carpetNor = useMemo(() => tileTexture(pbr?.carpetNor, 6, 8), [pbr?.carpetNor]);
+  const carpetRough = useMemo(() => tileTexture(pbr?.carpetRough, 6, 8), [pbr?.carpetRough]);
+  const velvetCurtainGeo = useMemo(() => buildFlutedCurtainGeometry(1.12, screenH + 1.35, 0.2, 6), [screenH]);
+  const acousticPleatGeo = useMemo(() => buildFlutedCurtainGeometry(2.15, 5.4, 0.14, 10), []);
+
+  useEffect(() => () => {
+    carpetDiff?.dispose();
+    carpetNor?.dispose();
+    carpetRough?.dispose();
+    velvetCurtainGeo.dispose();
+    acousticPleatGeo.dispose();
+  }, [carpetDiff, carpetNor, carpetRough, velvetCurtainGeo, acousticPleatGeo]);
+
+  const cinemaSconces = useMemo<SconcePlacement[]>(() => {
+    const out: SconcePlacement[] = [];
+    const n = Math.min(3, Math.max(2, Math.floor(depth / 4.2)));
+    for (const side of [-1, 1] as const) {
+      for (let i = 0; i < n; i++) {
+        out.push({
+          pos: [side * (width / 2 - 0.18), 2.55, 1.9 + i * 3.6],
+          rotY: side === -1 ? Math.PI / 2 : -Math.PI / 2,
+          scale: 1.45,
+        });
+      }
+    }
+    return out;
+  }, [width, depth]);
 
   return (
     <group>
-      {!isMR && <fog attach="fog" args={[isArena ? '#100a19' : '#0b0a12', dollhouseMode ? 32 : 20, dollhouseMode ? 76 : 54]} />}
-      <ambientLight intensity={(dollhouseMode ? 0.52 : isArena ? 0.36 : 0.28) * vis.ambientScale} />
-      <hemisphereLight args={[isArena ? '#6b3e6e' : '#3a3552', '#0b0b12', (dollhouseMode ? 0.62 : 0.44) * vis.ambientScale]} />
-      <directionalLight position={[0, 12, 9]} intensity={dollhouseMode ? 0.72 : 0.45} />
+      {!isMR && <fog attach="fog" args={[isArena ? '#100a19' : '#0b0a12', dollhouseMode ? 36 : 28, dollhouseMode ? 80 : 68]} />}
+      <ambientLight intensity={(dollhouseMode ? 0.45 : isArena ? 0.24 : 0.26) * vis.ambientScale} />
+      <hemisphereLight args={[isArena ? '#542c5c' : '#3a3552', '#0b0b12', (dollhouseMode ? 0.52 : 0.36) * vis.ambientScale]} />
+      <directionalLight
+        position={[0, 12, 9]}
+        intensity={dollhouseMode ? 0.68 : 0.44}
+        castShadow
+        shadow-mapSize={[512, 512]}
+        shadow-bias={-0.0005}
+        shadow-normalBias={0.025}
+      />
 
       {/* Warm screen/stage bounce thrown back across seating rows */}
       <primitive object={screenTarget} position={[0, 0.5, depth * 0.6]} />
@@ -955,7 +1029,7 @@ function Auditorium({
         target={screenTarget}
         angle={1.08}
         penumbra={0.9}
-        intensity={isArena ? 75 : 68}
+        intensity={isArena ? 18 : 52}
         distance={depth + 12}
         color={screenBounceColor}
         decay={1.6}
@@ -969,11 +1043,20 @@ function Auditorium({
         </mesh>
       )}
 
-      {/* Floor & stepped risers */}
+      {/* Floor & stepped risers with CC0 ribbed theater carpet */}
       {(!isMR || dollhouseMode || vis.showShell) && (
         <mesh position={[0, -0.05, depth / 2 - 1]} receiveShadow>
           <boxGeometry args={[width + 1.4, 0.1, depth + 2.4]} />
-          <meshStandardMaterial color={dollhouseMode ? '#1b2030' : '#131118'} roughness={0.92} transparent={isMR && !dollhouseMode} opacity={vis.riserOpacity} />
+          <meshStandardMaterial
+            color={dollhouseMode ? '#1b2030' : '#1b1d28'}
+            map={carpetDiff}
+            normalMap={carpetNor}
+            normalScale={new THREE.Vector2(0.42, 0.42)}
+            roughnessMap={carpetRough}
+            roughness={0.92}
+            transparent={isMR && !dollhouseMode}
+            opacity={vis.riserOpacity}
+          />
         </mesh>
       )}
 
@@ -1004,10 +1087,13 @@ function Auditorium({
         const h = Math.max(0.18, r * preset.rowRise + 0.18);
         return (
           <group key={r}>
-            <mesh position={[0, h / 2, z]}>
+            <mesh position={[0, h / 2, z]} receiveShadow>
               <boxGeometry args={[width - 0.6, h, preset.rowSpacing - 0.04]} />
               <meshStandardMaterial
-                color={isArena ? '#181424' : '#1d1a24'}
+                color={isArena ? '#181424' : '#211f2b'}
+                map={carpetDiff}
+                normalMap={carpetNor}
+                normalScale={new THREE.Vector2(0.32, 0.32)}
                 roughness={0.88}
                 transparent={isMR && !dollhouseMode}
                 opacity={vis.riserOpacity}
@@ -1054,24 +1140,43 @@ function Auditorium({
       ) : (
         <>
           <ProjectorBeam backZ={backZ} screenW={screenW} opacityScale={vis.beamOpacity} />
-          {/* Cinema acoustic slat walls & Dolby ceiling light coves */}
+          {/* Pleated acoustic cinema walls, CC0 glTF sconces, angled surround speakers & Dolby coves */}
           {((!isMR && !dollhouseMode) || (isMR && vis.showShell)) && (
             <group>
               {[-1, 1].map((side) => (
                 <group key={side} position={[side * (width / 2), 0, 0]}>
                   <mesh position={[0, 4.6, depth / 2 - 1]} rotation={[0, side === -1 ? Math.PI / 2 : -Math.PI / 2, 0]}>
                     <planeGeometry args={[depth + 2.4, 9.6]} />
-                    <meshStandardMaterial color="#120f17" roughness={0.95} transparent={isMR} opacity={vis.shellOpacity} />
+                    <meshStandardMaterial color="#15121d" roughness={0.95} transparent={isMR} opacity={vis.shellOpacity} />
                   </mesh>
+                  {/* Pleated acoustic side drapery panels (matched to Berlin Filmtheater reference) */}
                   {Array.from({ length: Math.floor(depth / 2.4) }, (_, i) => (
-                    <group key={i} position={[-side * 0.14, 0, 1.5 + i * 2.4]}>
-                      <mesh position={[0, 4.2, 0]}>
-                        <boxGeometry args={[0.08, 5.2, 2.0]} />
-                        <meshStandardMaterial color={i % 2 ? '#231b2c' : '#2c2236'} roughness={0.92} />
+                    <mesh
+                      key={i}
+                      geometry={acousticPleatGeo}
+                      position={[-side * 0.14, 4.2, 1.5 + i * 2.4]}
+                      rotation={[0, side === -1 ? Math.PI / 2 : -Math.PI / 2, 0]}
+                    >
+                      <meshStandardMaterial
+                        color={i % 2 ? '#2e4f5c' : '#38606f'}
+                        emissive="#111d24"
+                        emissiveIntensity={0.22}
+                        roughness={0.9}
+                        normalMap={pbr?.fabricNor}
+                        normalScale={new THREE.Vector2(0.32, 0.32)}
+                      />
+                    </mesh>
+                  ))}
+                  {/* Angled Dolby Atmos surround speaker cabinets mounted high along both walls */}
+                  {Array.from({ length: Math.max(2, Math.floor(depth / 3.4)) }, (_, i) => (
+                    <group key={`spk-${i}`} position={[-side * 0.36, 4.15, 2.8 + i * 3.4]} rotation={[0, 0, side * 0.24]}>
+                      <mesh>
+                        <boxGeometry args={[0.38, 0.56, 0.44]} />
+                        <meshStandardMaterial color="#18171f" roughness={0.58} metalness={0.28} />
                       </mesh>
-                      <mesh position={[-side * 0.05, 2.55, 0]}>
-                        <boxGeometry args={[0.08, 0.44, 0.18]} />
-                        <meshBasicMaterial color="#ffcf8a" toneMapped={false} />
+                      <mesh position={[-side * 0.195, 0, 0]}>
+                        <boxGeometry args={[0.02, 0.46, 0.36]} />
+                        <meshStandardMaterial color="#2c2b36" roughness={0.85} />
                       </mesh>
                     </group>
                   ))}
@@ -1082,6 +1187,8 @@ function Auditorium({
                   </mesh>
                 </group>
               ))}
+              {/* Self-hosted CC0 Poly Haven glTF wall sconces casting warm wall wash */}
+              {!isMR && <WallSconceAsset positions={cinemaSconces} />}
               <mesh position={[0, 4.6, backZ + 1]} rotation={[0, Math.PI, 0]}>
                 <planeGeometry args={[width + 1.4, 9.6]} />
                 <meshStandardMaterial color="#0f0d14" roughness={0.95} transparent={isMR} opacity={vis.shellOpacity} />
@@ -1097,17 +1204,32 @@ function Auditorium({
               </mesh>
             </group>
           )}
-          {/* Velvet-framed HDR widescreen cinema presentation */}
+          {/* Velvet-framed HDR widescreen cinema presentation with fluted curtains & wainscot apron */}
           <group position={[0, preset.screenY, preset.screenZ]}>
             <mesh position={[0, 0, -0.06]}>
               <boxGeometry args={[screenW + 0.44, screenH + 0.44, 0.1]} />
               <meshStandardMaterial color="#0a090d" roughness={0.7} />
             </mesh>
             <CinemaFeatureScreen width={screenW} height={screenH} position={[0, 0, 0.04]} screenLabel={grid.screenLabel} />
+            {/* Acoustic dark wood wainscot apron beneath screen */}
+            <mesh position={[0, -(screenH / 2 + 0.56), 0.1]}>
+              <boxGeometry args={[screenW + 2.2, 0.9, 0.24]} />
+              <meshStandardMaterial
+                color="#332626"
+                map={pbr?.walnutDiff}
+                normalMap={pbr?.walnutNor}
+                roughness={0.78}
+              />
+            </mesh>
+            {/* Fluted crimson velvet proscenium drapery */}
             {[-1, 1].map((side) => (
-              <mesh key={side} position={[side * (screenW / 2 + 0.65), 0, 0.2]}>
-                <boxGeometry args={[0.92, screenH + 1.2, 0.25]} />
-                <meshStandardMaterial color="#5c0f1c" roughness={0.92} />
+              <mesh key={side} geometry={velvetCurtainGeo} position={[side * (screenW / 2 + 0.65), 0, 0.22]}>
+                <meshStandardMaterial
+                  color="#641222"
+                  roughness={0.92}
+                  normalMap={pbr?.fabricNor}
+                  normalScale={new THREE.Vector2(0.4, 0.4)}
+                />
               </mesh>
             ))}
           </group>
@@ -1219,6 +1341,8 @@ function SceneContent(props: SceneContentProps) {
         />
       )}
       {tabletopMR ? <TabletopMRRig dragGuard={dragGuard}>{worldContent}</TabletopMRRig> : worldContent}
+      <VenueEnvironmentMap template={props.grid.venueTemplate} />
+      <CinematicPostProcessing template={props.grid.venueTemplate} enabled={!inXR} />
       {inXR ? (
         <VRRig
           grid={props.grid}
@@ -1428,13 +1552,14 @@ export default function Cinema3DViewer(props: Cinema3DViewerProps) {
       }}
     >
       <Canvas
-        dpr={[1, 1.5]}
+        shadows
+        dpr={[1, 1.25]}
         camera={{ fov: isCabin ? 62 : 56, near: 0.1, far: 140, position: [0, 8.5, 16] }}
         gl={{
           antialias: true,
           alpha: true,
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.18,
+          toneMappingExposure: 0.96,
         }}
       >
         <XR store={cinemaXrStore}>
