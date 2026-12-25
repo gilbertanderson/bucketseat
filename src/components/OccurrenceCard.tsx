@@ -7,6 +7,7 @@ import Divider from '@mui/material/Divider';
 import Typography from '@mui/material/Typography';
 import { PRICE_BASIS_LABEL, type AggregatedOccurrence, type ProviderOffer } from '../data/sources';
 import { AvailabilityChip, SourceButton } from './AvailabilityChip';
+import { PlaneIcon, TrainIcon } from './HorizonIcons';
 import { SeatMapPicker } from './SeatMapPicker';
 import { SourcePill } from './SourcePill';
 
@@ -43,7 +44,7 @@ function formatDateShort(isoLocal: string): string {
 function describeOffer(offer: ProviderOffer): string {
   if (offer.seatSummary) {
     if (offer.seatSummary.openSeats === 0) return 'Sold out';
-    if (offer.seatSummary.onlyPoorSeatsLeft) return `${offer.seatSummary.openSeats} open · front row`;
+    if (offer.seatSummary.onlyPoorSeatsLeft) return `${offer.seatSummary.openSeats} open · limited`;
     const b = offer.seatSummary.blocksAvailable;
     return `${offer.seatSummary.openSeats} open · ${b} ${b === 1 ? 'block' : 'blocks'}`;
   }
@@ -58,8 +59,8 @@ function describeOffer(offer: ProviderOffer): string {
 }
 
 /**
- * Clean, scan-first show/concert card with restrained source attribution (no duplicate source pills).
- * Tapping any seat-map showtime tile opens the simple 2D seat picker -> select-to-zoom 3D/VR view.
+ * Clean, scan-first show/concert/transport card with restrained source attribution.
+ * Tapping any seat-map tile opens the 2D seat picker -> select-to-zoom 3D/VR studio.
  */
 export function OccurrenceCard({
   title,
@@ -84,6 +85,9 @@ export function OccurrenceCard({
 }: Props) {
   const first = occurrences[0];
   const isMovie = first.category === 'movie';
+  const isFlight = first.category === 'flight';
+  const isTrain = first.category === 'train';
+  const isChipFlow = isMovie || isFlight || isTrain;
 
   const byVenue = new Map<string, AggregatedOccurrence[]>();
   for (const o of occurrences) {
@@ -111,11 +115,24 @@ export function OccurrenceCard({
   return (
     <Card variant="outlined" sx={{ mb: 1.75, borderRadius: 3, overflow: 'visible' }}>
       <CardContent sx={{ p: { xs: 2, sm: 2.5 }, '&:last-child': { pb: { xs: 2, sm: 2.5 } } }}>
-        {/* Clean header: title + quiet metadata on left, lowest price on right (no pill spam!) */}
+        {/* Clean header: title + quiet metadata on left, lowest price on right */}
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
           <Box>
-            <Typography variant="h6" sx={{ fontFamily: 'var(--font-display)', fontWeight: 700, lineHeight: 1.2, fontSize: { xs: 18, sm: 20 } }}>
-              {title}
+            <Typography
+              variant="h6"
+              sx={{
+                fontFamily: 'var(--font-display)',
+                fontWeight: 700,
+                lineHeight: 1.2,
+                fontSize: { xs: 18, sm: 20 },
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 0.75,
+              }}
+            >
+              {isFlight && <PlaneIcon size={17} style={{ color: 'var(--color-primary-main)', flexShrink: 0 }} />}
+              {isTrain && <TrainIcon size={17} style={{ color: 'var(--color-primary-main)', flexShrink: 0 }} />}
+              <span>{title}</span>
             </Typography>
             {metaBits.length > 0 && (
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.35, fontSize: 13.5 }}>
@@ -138,27 +155,28 @@ export function OccurrenceCard({
 
         <Divider sx={{ my: 1.5 }} />
 
-        {/* Venue rows */}
+        {/* Venue / station / airport rows */}
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.75 }}>
           {[...byVenue.values()].map((venueOccs) => {
             const venue = venueOccs[0].venue;
-            // For movies, show ONE clean SourcePill at the venue level when all showings share a source.
             const uniqueSources = new Map(venueOccs.flatMap((o) => o.offers).map((off) => [off.source.providerId, off.source]));
-            const sharedMovieSource = isMovie && uniqueSources.size === 1 ? [...uniqueSources.values()][0] : null;
+            const sharedSource = isChipFlow && uniqueSources.size === 1 ? [...uniqueSources.values()][0] : null;
 
             return (
               <Box key={venue.id}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 1 }}>
                   <Typography variant="subtitle2" sx={{ fontWeight: 600, fontSize: 14 }}>
                     {venue.name}{' '}
-                    <Box component="span" sx={{ color: 'text.secondary', fontWeight: 400 }}>
-                      · {venue.distanceMiles.toFixed(1)} mi
-                    </Box>
+                    {!isFlight && !isTrain && (
+                      <Box component="span" sx={{ color: 'text.secondary', fontWeight: 400 }}>
+                        · {venue.distanceMiles.toFixed(1)} mi
+                      </Box>
+                    )}
                   </Typography>
-                  {sharedMovieSource && <SourcePill source={sharedMovieSource} />}
+                  {sharedSource && <SourcePill source={sharedSource} />}
                 </Box>
 
-                {isMovie ? (
+                {isChipFlow ? (
                   <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'stretch' }}>
                     {venueOccs.map((occ) => {
                       const offer = occ.offers[0];
@@ -171,7 +189,7 @@ export function OccurrenceCard({
                             status={offer.status}
                             detail={`${formatDateShort(occ.startsAtLocal)} · ${describeOffer(offer)}`}
                             source={offer.source}
-                            hidePill={Boolean(sharedMovieSource)}
+                            hidePill={Boolean(sharedSource)}
                             active={isExpanded}
                             onClick={
                               hasSeatMap

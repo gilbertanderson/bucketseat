@@ -1,12 +1,155 @@
-import type { AvailabilityStatus, SeatBlock, SeatCell, SeatMapGrid, SeatQualitySummary } from './schema';
+import type { AvailabilityStatus, SeatBlock, SeatCell, SeatMapGrid, SeatQualitySummary, VenueTemplate } from './schema';
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 
+export function isCabinTemplate(template: VenueTemplate): boolean {
+  return template === 'aircraft' || template === 'train';
+}
+
+export interface CabinMetrics {
+  pitchInches: number;
+  kneeClearanceIn: number;
+  tallKneeStatus: 'Spacious' | 'Comfortable' | 'Tight' | 'Cramped';
+  windowAlignment: 'Aligned' | 'Partial' | 'Wall / Pillar' | 'Aisle' | 'Middle';
+  facing: 'Forward' | 'Backward';
+  viewNote: string;
+  cabinBand: 'Optimal' | 'Good' | 'Tight' | 'Obstructed';
+}
+
 /**
- * Score a single cinema/auditorium seat from 0 to 100 based on normalized depth from screen
- * (ideal 0.55–0.75) and horizontal centering (ideal 0.50).
+ * Compute physical cabin ergonomics (pitch, 6'4" knee clearance, window alignment, facing direction)
+ * for aircraft and railcar seat maps.
+ */
+export function computeCabinMetrics(cell: SeatCell, grid: SeatMapGrid): CabinMetrics {
+  const isTrain = grid.venueTemplate === 'train';
+  const pitchInches = cell.pitchInches ?? (isTrain ? 39 : 31);
+  const kneeClearanceIn = Number((pitchInches - 27.5).toFixed(1));
+  const tallKneeStatus: CabinMetrics['tallKneeStatus'] =
+    kneeClearanceIn >= 8 ? 'Spacious' : kneeClearanceIn >= 4.5 ? 'Comfortable' : kneeClearanceIn >= 2.5 ? 'Tight' : 'Cramped';
+
+  const feats = new Set(cell.features ?? []);
+  const windowAlignment: CabinMetrics['windowAlignment'] =
+    cell.windowAlignment === 'aligned'
+      ? 'Aligned'
+      : cell.windowAlignment === 'partial'
+        ? 'Partial'
+        : cell.windowAlignment === 'wall'
+          ? 'Wall / Pillar'
+          : cell.windowAlignment === 'middle'
+            ? 'Middle'
+            : feats.has('window')
+              ? 'Aligned'
+              : feats.has('middle')
+                ? 'Middle'
+                : 'Aisle';
+
+  const facing: CabinMetrics['facing'] = cell.facing === 'backward' ? 'Backward' : 'Forward';
+
+  let viewNote = isTrain ? 'Scenic rail view' : 'Clear sky view';
+  if (cell.windowAlignment === 'wall') {
+    viewNote = isTrain ? 'Pillar beside seat' : 'Window wall — misaligned';
+  } else if (feats.has('table')) {
+    viewNote = '4-top table';
+  } else if (feats.has('over_wing') && feats.has('window')) {
+    viewNote = 'Over wing';
+  } else if (cell.windowAlignment === 'partial') {
+    viewNote = 'Partial window frame';
+  } else if (windowAlignment === 'Aisle') {
+    viewNote = 'Aisle access';
+  } else if (windowAlignment === 'Middle') {
+    viewNote = 'Middle seat';
+  } else if (feats.has('exit_row')) {
+    viewNote = 'Exit row legroom';
+  }
+
+  let cabinBand: CabinMetrics['cabinBand'] = 'Good';
+  if (cell.windowAlignment === 'wall' || (feats.has('over_wing') && feats.has('window'))) {
+    cabinBand = 'Obstructed';
+  } else if (tallKneeStatus === 'Cramped' || (tallKneeStatus === 'Tight' && feats.has('middle'))) {
+    cabinBand = 'Tight';
+  } else if ((tallKneeStatus === 'Spacious' || tallKneeStatus === 'Comfortable') && (windowAlignment === 'Aligned' || windowAlignment === 'Aisle') && !feats.has('near_lavatory') && !feats.has('limited_recline')) {
+    cabinBand = 'Optimal';
+  }
+
+  return { pitchInches, kneeClearanceIn, tallKneeStatus, windowAlignment, facing, viewNote, cabinBand };
+}
+
+/**
+ * Score a single seat from 0 to 100. For focal-point venues (cinemas/concerts/theaters), uses
+ * normalized depth and centering; for transport cabins (flights/trains), scores ergonomics,
+ * legroom pitch, window alignment, facing, and proximity perks/penalties.
  */
 export function scoreSeatCell(cell: SeatCell, rows: number, cols: number): { score: number; isFrontRow: boolean; isExtremeSide: boolean; reason: string } {
+  const isCabin = cell.pitchInches != null || cell.windowAlignment != null || (cell.features != null && cell.features.length > 0);
+  if (isCabin) {
+    const feats = new Set(cell.features ?? []);
+    let raw = 65;
+    const notes: string[] = [];
+
+    if (cell.cabinClass === 'first' || cell.cabinClass === 'business') {
+      raw += 14;
+      notes.push(cell.cabinClass === 'first' ? 'First class' : 'Business class');
+    } else if (cell.cabinClass === 'extra_legroom' || feats.has('exit_row')) {
+      raw += 9;
+      notes.push(feats.has('exit_row') ? 'Exit row' : 'Extra legroom');
+    }
+
+    if (cell.pitchInches != null) {
+      if (cell.pitchInches >= 36) {
+        raw += 6;
+        notes.push(`${cell.pitchInches}" pitch`);
+      } else if (cell.pitchInches <= 30) {
+        raw -= 10;
+        notes.push(`${cell.pitchInches}" tight pitch`);
+      } else {
+        notes.push(`${cell.pitchInches}" pitch`);
+      }
+    }
+
+    if (cell.windowAlignment === 'aligned') {
+      raw += 8;
+      notes.push('aligned window');
+    } else if (cell.windowAlignment === 'aisle') {
+      raw += 5;
+      notes.push('aisle access');
+    } else if (cell.windowAlignment === 'middle') {
+      raw -= 8;
+      notes.push('middle seat');
+    } else if (cell.windowAlignment === 'wall') {
+      raw -= 12;
+      notes.push('wall/pillar beside seat');
+    }
+
+    if (feats.has('over_wing')) {
+      raw -= 6;
+      notes.push('over wing');
+    }
+    if (feats.has('limited_recline')) {
+      raw -= 8;
+      notes.push('limited recline');
+    }
+    if (feats.has('near_lavatory')) {
+      raw -= 7;
+      notes.push('near lavatory');
+    }
+    if (feats.has('table')) {
+      raw += 3;
+      notes.push('4-top table');
+    }
+    if (feats.has('quiet_car')) {
+      raw += 3;
+      notes.push('quiet car');
+    }
+    if (cell.facing === 'backward') {
+      raw -= 5;
+      notes.push('rear-facing');
+    }
+
+    const score = clamp(Math.round(raw), 15, 99);
+    const reason = notes.length > 0 ? `${notes.slice(0, 3).join(' · ')}.` : 'Standard cabin seat.';
+    return { score, isFrontRow: false, isExtremeSide: false, reason };
+  }
+
   const rowRatio = rows <= 1 ? 0.5 : cell.rowIndex / (rows - 1); // 0 = front row, 1 = back row
   const colRatio = cols <= 1 ? 0.5 : cell.colIndex / (cols - 1); // 0 = far left, 1 = far right
 
@@ -146,7 +289,9 @@ export function analyzeSeatMap(grid: SeatMapGrid, partySize: number): SeatQualit
 
           const first = slice[0];
           const last = slice[slice.length - 1];
-          const seatNums = size === 1 ? `Seat ${first.seatNumber ?? first.colIndex + 1}` : `Seats ${first.seatNumber ?? first.colIndex + 1}–${last.seatNumber ?? last.colIndex + 1}`;
+          const firstToken = first.seatLabel ?? String(first.seatNumber ?? first.colIndex + 1);
+          const lastToken = last.seatLabel ?? String(last.seatNumber ?? last.colIndex + 1);
+          const seatNums = size === 1 ? `Seat ${firstToken}` : `Seats ${firstToken}–${lastToken}`;
           const candidate: SeatBlock = {
             seatIds: slice.map((c) => c.id),
             rowLabel: first.rowLabel,

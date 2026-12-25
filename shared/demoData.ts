@@ -1,5 +1,6 @@
 import { dedupeOccurrences, rollupByDay } from './dedupe';
 import { analyzeSeatMap, statusFromListings, statusFromSeatSummary } from './scoring';
+import { buildTransportDemoData } from './transportData';
 import type {
   AggregatedOccurrence,
   ProviderHealth,
@@ -820,9 +821,13 @@ export function buildAustinDemoResponse(query: Partial<SearchQuery> = {}, nowMs:
     hasConflict: false,
   });
 
+  const includeTransport = category === 'all' || category === 'flight' || category === 'train';
+  const transport = includeTransport ? buildTransportDemoData({ postalCode, radiusMiles, category, partySize }, nowMs) : null;
+  if (transport) raw.push(...transport.occurrences);
+
   const merged = dedupeOccurrences(raw, partySize).filter((o) => {
     if (category !== 'all' && o.category !== category) return false;
-    if (o.venue.distanceMiles > radiusMiles) return false;
+    if (o.category !== 'flight' && o.category !== 'train' && o.venue.distanceMiles > radiusMiles) return false;
     return true;
   });
 
@@ -833,6 +838,7 @@ export function buildAustinDemoResponse(query: Partial<SearchQuery> = {}, nowMs:
     { providerId: 'cinemark', label: 'Cinemark', fullName: 'Cinemark Theatres', state: 'demo', transport: 'demo', checkedAt, message: 'Demo snapshot' },
     { providerId: 'seatgeek', label: 'SeatGeek', fullName: 'SeatGeek', state: 'demo', transport: 'demo', checkedAt, message: 'Demo snapshot (set SEATGEEK_CLIENT_ID for live listings)' },
     { providerId: 'ticketmaster', label: 'Ticketmaster', fullName: 'Ticketmaster', state: 'demo', transport: 'demo', checkedAt, message: 'Demo snapshot (set TICKETMASTER_API_KEY for live discovery)' },
+    ...(transport?.providers ?? []),
     { providerId: 'gemini_search', label: 'Google Search', fullName: 'Google Search (Gemini Grounded)', state: 'unconfigured', transport: 'search_grounding', checkedAt, message: 'Set GEMINI_API_KEY to fill missing theaters & showtimes via Google Search grounding' },
   ];
 

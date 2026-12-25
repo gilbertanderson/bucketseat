@@ -4,8 +4,8 @@
  * seat map must carry a SourceRef.
  */
 
-export type Category = 'movie' | 'concert' | 'live_theater';
-export type VenueTemplate = 'cinema' | 'hall' | 'arena' | 'stadium';
+export type Category = 'movie' | 'concert' | 'live_theater' | 'flight' | 'train';
+export type VenueTemplate = 'cinema' | 'hall' | 'arena' | 'stadium' | 'aircraft' | 'train';
 
 export type ProviderId =
   | 'alamo'
@@ -18,6 +18,9 @@ export type ProviderId =
   | 'stubhub'
   | 'tickets_dev'
   | 'movieglu'
+  | 'duffel'
+  | 'airlabs'
+  | 'amtrak_gtfs'
   | 'gemini_search'
   | 'tmdb'
   | 'demo'
@@ -55,11 +58,41 @@ export interface SourceRef {
 export type SeatCellState = 'open' | 'taken' | 'blocked' | 'aisle';
 export type SeatCellKind = 'standard' | 'premium' | 'recliner' | 'wheelchair' | 'companion';
 
+export type SeatFeature =
+  | 'window'
+  | 'aisle'
+  | 'middle'
+  | 'exit_row'
+  | 'over_wing'
+  | 'bulkhead'
+  | 'limited_recline'
+  | 'table'
+  | 'quiet_car'
+  | 'near_lavatory'
+  | 'near_galley'
+  | 'power_outlet';
+
+export interface TransportMeta {
+  vehicleType: 'aircraft' | 'train';
+  modelCode: string;
+  modelName: string;
+  operator: string;
+  routeLabel: string;
+  wingRowRange?: [number, number];
+  exitRows?: number[];
+  lavatoryRows?: number[];
+  galleyRows?: number[];
+  tableRowPairs?: Array<[number, number]>;
+  quietCar?: boolean;
+  columnLetters?: string[];
+  cabinZones?: Array<{ label: string; startRow: number; endRow: number }>;
+}
+
 export interface SeatCell {
-  /** Stable seat id, e.g. "F-7". */
+  /** Stable seat id, e.g. "F-7" or "14A". */
   id: string;
   rowLabel: string;
-  /** 0-indexed row from front (closest to screen/stage = 0). */
+  /** 0-indexed row from front (closest to screen/stage/nose = 0). */
   rowIndex: number;
   /** 0-indexed column from left to right. */
   colIndex: number;
@@ -68,6 +101,13 @@ export interface SeatCell {
   kind: SeatCellKind;
   price?: number;
   section?: string;
+  /** Optional transport seat label, e.g. "14A", "4D". */
+  seatLabel?: string;
+  cabinClass?: 'first' | 'business' | 'extra_legroom' | 'economy' | 'quiet_car';
+  pitchInches?: number;
+  windowAlignment?: 'aligned' | 'partial' | 'wall' | 'aisle' | 'middle';
+  facing?: 'forward' | 'backward';
+  features?: SeatFeature[];
 }
 
 export interface SeatMapGrid {
@@ -78,6 +118,7 @@ export interface SeatMapGrid {
   venueTemplate: VenueTemplate;
   cells: SeatCell[];
   source: SourceRef;
+  transportMeta?: TransportMeta;
 }
 
 export interface SeatBlock {

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { AuditoriumPresetId } from '../../shared/moviegluFallback';
 import type { SeatBlock, SeatCell, SeatMapGrid } from '../../shared/schema';
 import { computeOpticalMetrics, scoreSeatCell, type OpticalMetrics } from '../../shared/scoring';
+import { safeMergeGeometries } from './geometryUtils';
 
 export type { AuditoriumPresetId };
 
@@ -109,8 +111,12 @@ export function resolveAuditoriumPreset(
   if (/imax|plf|xd|rpx|dolby cinema|70mm|ultra/.test(text)) return AUDITORIUM_PRESETS.imax_plf;
   if (/look|alamo|dine|recliner|ipic/.test(text)) return AUDITORIUM_PRESETS.dine_in_recliner;
   if (/indie|angelika|ifc|landmark|4k restoration/.test(text)) return AUDITORIUM_PRESETS.intimate_indie;
-  if (venueTemplate === 'arena') return { ...AUDITORIUM_PRESETS.imax_plf, screenY: 3.6 };
-  if (venueTemplate === 'hall') return { ...AUDITORIUM_PRESETS.standard_stadium, screenY: 2.8 };
+  if (venueTemplate === 'arena') {
+    return { ...AUDITORIUM_PRESETS.imax_plf, label: 'Concert Arena', accentColor: '#ff5ca8', screenY: 3.6, eyeOffsetY: 1.24 };
+  }
+  if (venueTemplate === 'hall') {
+    return { ...AUDITORIUM_PRESETS.standard_stadium, label: 'Concert Hall', accentColor: '#fbbf24', screenY: 2.8, eyeOffsetY: 1.2 };
+  }
   return AUDITORIUM_PRESETS.standard_stadium;
 }
 
@@ -272,3 +278,78 @@ export function buildAuditoriumThreeGroup(grid: SeatMapGrid, preset: AuditoriumP
 
   return group;
 }
+
+/**
+ * Merged per-preset plush cinema recliner seat geometries (matched to Berlin Filmtheater reference):
+ * - upholstery: waterfall RoundedBox seat pan, contoured tufted backrest with side bolsters, curved crown headrest
+ * - armrests: sculpted padded armrest caps, recessed metallic cupholder rings & cup wells, dark rear shell & tapered stanchions
+ */
+export function buildCinemaSeatGeometries(preset: AuditoriumPreset): {
+  upholstery: THREE.BufferGeometry;
+  armrests: THREE.BufferGeometry;
+} {
+  const cushionW = preset.seatW - 0.11;
+  const upParts: THREE.BufferGeometry[] = [];
+
+  // Plush waterfall seat cushion
+  const cushion = new RoundedBoxGeometry(cushionW, 0.15, preset.seatD - 0.06, 2, 0.055);
+  cushion.translate(0, 0.245, -0.02);
+  upParts.push(cushion);
+
+  // Sculpted high backrest with soft vertical tufted channels
+  const backrest = new RoundedBoxGeometry(cushionW, 0.56, 0.145, 2, 0.052);
+  backrest.rotateX(-0.15);
+  backrest.translate(0, 0.545, preset.seatD * 0.34);
+  upParts.push(backrest);
+
+  const tuftW = cushionW * 0.26;
+  for (const tx of [-cushionW * 0.29, 0, cushionW * 0.29]) {
+    const channel = new RoundedBoxGeometry(tuftW, 0.44, 0.055, 1, 0.022);
+    channel.rotateX(-0.15);
+    channel.translate(tx, 0.54, preset.seatD * 0.275);
+    upParts.push(channel);
+  }
+
+  // Contoured curved headrest bolster sitting atop the backrest
+  const headrest = new RoundedBoxGeometry(cushionW * 0.94, 0.19, 0.165, 2, 0.064);
+  headrest.rotateX(-0.12);
+  headrest.translate(0, 0.86, preset.seatD * 0.405);
+  upParts.push(headrest);
+
+  const upholstery = safeMergeGeometries(upParts, `cinema-upholstery-${preset.id}`);
+  upholstery.computeBoundingSphere();
+
+  const armLen = preset.seatD - 0.04;
+  const armParts: THREE.BufferGeometry[] = [];
+
+  // Dark molded rear seatback shell
+  const backShell = new RoundedBoxGeometry(cushionW - 0.01, 0.62, 0.05, 1, 0.022);
+  backShell.rotateX(-0.15);
+  backShell.translate(0, 0.56, preset.seatD * 0.435);
+  armParts.push(backShell);
+
+  for (const side of [-1, 1]) {
+    const x = side * (preset.seatW / 2 - 0.028);
+    // Sculpted armrest body & plush top cap
+    const body = new RoundedBoxGeometry(0.072, 0.095, armLen, 1, 0.024);
+    body.translate(x, 0.365, 0.02);
+    const cap = new RoundedBoxGeometry(0.08, 0.048, armLen * 0.78, 1, 0.02);
+    cap.translate(x, 0.422, 0.08);
+    // Recessed cupholder collar & inner cup well at armrest front
+    const cupRim = new THREE.TorusGeometry(0.046, 0.009, 6, 14);
+    cupRim.rotateX(Math.PI / 2);
+    cupRim.translate(x, 0.425, -(armLen * 0.38));
+    const cupWell = new THREE.CylinderGeometry(0.044, 0.036, 0.09, 10, 1, false);
+    cupWell.translate(x, 0.378, -(armLen * 0.38));
+    // Tapered floor stanchion
+    const pedestal = new RoundedBoxGeometry(0.062, 0.31, 0.14, 1, 0.016);
+    pedestal.translate(x, 0.165, preset.seatD * 0.12);
+    armParts.push(body, cap, cupRim, cupWell, pedestal);
+  }
+
+  const armrests = safeMergeGeometries(armParts, `cinema-armrests-${preset.id}`);
+  armrests.computeBoundingSphere();
+
+  return { upholstery, armrests };
+}
+

@@ -1,17 +1,11 @@
-import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogTitle from '@mui/material/DialogTitle';
 import Typography from '@mui/material/Typography';
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { scoreSeatCell } from '../../shared/scoring';
+import { lazy, Suspense, useEffect, useMemo } from 'react';
+import { computeCabinMetrics, isCabinTemplate, scoreSeatCell } from '../../shared/scoring';
 import type { AggregatedOccurrence, ProviderOffer } from '../data/sources';
 import { ArrowLeftIcon } from './HorizonIcons';
-import { SeatSelectionTimer } from './SeatSelectionTimer';
 import { SeatGrid2D } from './SeatGrid2D';
 import { SourcePill } from './SourcePill';
 
@@ -36,8 +30,8 @@ interface Props {
 
 /**
  * Full-viewport 70/30 Split-Screen 3D & WebXR Studio:
- * - ~70% first-person 3D/VR/MR stage (with Cupertino / One UI translucent HUD, Enter VR, Enter MR, Compare 3 seats)
- * - ~30% docked 2D seat map (right panel on desktop, thumb-first rounded bottom sheet on mobile) for instant seat-hopping
+ * - ~70% first-person 3D/VR/MR stage (cinema, arena, theater, aircraft cabin, or train railcar)
+ * - ~30% docked 2D seat map for instant seat-hopping + read-only source provenance
  */
 export function SplitSeatStudio({
   occurrence,
@@ -57,8 +51,8 @@ export function SplitSeatStudio({
 }: Props) {
   const grid = offer.seatMap;
   const summary = offer.seatSummary;
+  const isCabin = grid ? isCabinTemplate(grid.venueTemplate) : false;
 
-  // Lock page background scroll while Split 3D Studio is open + bind Esc / H / [ / ] shortcuts.
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -97,52 +91,10 @@ export function SplitSeatStudio({
     [grid, activeSeat],
   );
 
-  const [handoffOpen, setHandoffOpen] = useState(false);
-  const [handoffLoading, setHandoffLoading] = useState(false);
-  const [handoffResult, setHandoffResult] = useState<{
-    url: string;
-    isFallback: boolean;
-    message: string;
-  } | null>(null);
-
-  const openBookingHandoff = async () => {
-    setHandoffOpen(true);
-    setHandoffLoading(true);
-    const startTime = occurrence.startsAtLocal.split('T')[1]?.slice(0, 5) || '';
-    try {
-      const apiBase = (import.meta.env.VITE_API_BASE as string | undefined) ?? (import.meta.env.DEV ? '' : '');
-      const res = await fetch(`${apiBase}/api/checkout-link`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          cinemaId: occurrence.venue.id,
-          cinemaName: occurrence.venue.name,
-          filmId: occurrence.id,
-          filmTitle: occurrence.title,
-          date: occurrence.dateKey,
-          time: startTime,
-          seats: selectedSeatIds,
-          bookingUrl: offer.bookingUrl,
-          postalCode: occurrence.venue.postalCode,
-        }),
-        signal: AbortSignal.timeout(3500),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { url: string; isFallback: boolean; message: string };
-      setHandoffResult(data);
-    } catch {
-      setHandoffResult({
-        url: offer.bookingUrl,
-        isFallback: offer.source.transport === 'demo',
-        message:
-          offer.source.transport === 'demo'
-            ? 'Sample checkout handoff (no live API key configured). Opens the theater booking page.'
-            : `Proceed to ${offer.source.fullName} to complete seat reservation.`,
-      });
-    } finally {
-      setHandoffLoading(false);
-    }
-  };
+  const activeCabin = useMemo(
+    () => (grid && activeSeat && isCabin ? computeCabinMetrics(activeSeat, grid) : null),
+    [grid, activeSeat, isCabin],
+  );
 
   if (!grid || !summary) return null;
 
@@ -198,12 +150,11 @@ export function SplitSeatStudio({
         </Suspense>
       </div>
 
-      {/* ~30% Docked 2D Seat Map Panel (Right on Desktop, Frosted Bottom Sheet on Mobile) */}
+      {/* ~30% Docked 2D Seat Map Panel */}
       <aside className="bs-studio-dock" aria-label="Docked 2D seat map for seat-hopping">
         <div className="bs-sheet-handle" aria-hidden="true" />
 
         <div className="bs-studio-dock-scroll">
-          {/* Header & Back to 2D Finder */}
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1, mb: 1.25 }}>
             <Box sx={{ minWidth: 0 }}>
               <Typography
@@ -230,7 +181,6 @@ export function SplitSeatStudio({
             </Button>
           </Box>
 
-          {/* Source & quick actions */}
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.75, flexWrap: 'wrap', mb: 1.5 }}>
             <SourcePill source={offer.source} />
             <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
@@ -239,7 +189,7 @@ export function SplitSeatStudio({
                   Best {partySize}
                 </Button>
               )}
-              {onOpenVenue3D && occurrence.category !== 'movie' && (
+              {onOpenVenue3D && (occurrence.category === 'concert' || occurrence.category === 'live_theater') && (
                 <Button
                   size="small"
                   variant="outlined"
@@ -264,7 +214,6 @@ export function SplitSeatStudio({
             Tap any open seat below to glide straight to its view · {summary.openSeats} open
           </Typography>
 
-          {/* Interactive docked 2D seat map */}
           <SeatGrid2D
             grid={grid}
             selectedSeatIds={selectedSeatIds}
@@ -273,7 +222,6 @@ export function SplitSeatStudio({
             onSelectSeat={onSelectSeat}
           />
 
-          {/* Pinned Compare Seats quick-switcher inside the dock */}
           {compareSeatIds.length > 0 && (
             <Box sx={{ mt: 1.5, pt: 1.25, borderTop: '1px solid', borderColor: 'divider' }}>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75, fontWeight: 600 }}>
@@ -297,87 +245,43 @@ export function SplitSeatStudio({
           )}
         </div>
 
-        {/* Sticky footer: active selection + destination-named checkout handoff */}
+        {/* Sticky footer: read-only seat preview + direct external source link */}
         <div className="bs-studio-dock-footer">
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 1 }}>
             <Typography variant="body2" sx={{ fontWeight: 700 }}>
               Seats {selectedSeatIds.join(', ')}
             </Typography>
-            {activeScore && (
+            {activeCabin ? (
+              <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'var(--font-mono)' }}>
+                {activeCabin.pitchInches}" pitch · {activeCabin.windowAlignment}
+              </Typography>
+            ) : activeScore ? (
               <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'var(--font-mono)' }}>
                 Sightline {activeScore.score}/100
               </Typography>
-            )}
+            ) : null}
           </Box>
           <div className="bs-studio-seat-source">
             <Typography variant="caption" color="text.secondary">Seat map source</Typography>
             <SourcePill source={offer.source} showFreshness={false} />
           </div>
-          <SeatSelectionTimer />
+          <div className="bs-preview-notice" data-testid="preview-only-notice">
+            Live seat preview · Purchasing deferred to a future release.
+          </div>
           <Button
+            component="a"
+            href={offer.bookingUrl}
+            target="_blank"
+            rel="noopener noreferrer"
             fullWidth
-            variant="contained"
-            onClick={openBookingHandoff}
-            data-testid="booking-handoff-btn"
+            variant="outlined"
+            data-testid="view-source-link"
             sx={{ minHeight: 42, borderRadius: 99, fontWeight: 700 }}
           >
-            Book {selectedSeatIds.join(', ')} · {offer.source.label}
+            {`View on ${offer.source.label} ↗`}
           </Button>
         </div>
       </aside>
-
-      <Dialog
-        open={handoffOpen}
-        onClose={() => setHandoffOpen(false)}
-        maxWidth="xs"
-        fullWidth
-        aria-labelledby="booking-handoff-title"
-      >
-        <DialogTitle id="booking-handoff-title" sx={{ fontFamily: 'var(--font-display)', fontWeight: 700 }}>
-          Ticketing Handoff
-        </DialogTitle>
-        <DialogContent dividers>
-          <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-            {occurrence.title}
-          </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-            {occurrence.venue.name} · {timeLabel}
-          </Typography>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
-            <Typography variant="body2">
-              <strong>Seats:</strong> {selectedSeatIds.join(', ')}
-            </Typography>
-            {activeScore && (
-              <Chip size="small" label={`Sightline ${activeScore.score}/100`} color="primary" variant="outlined" />
-            )}
-          </Box>
-          {handoffLoading ? (
-            <Typography variant="body2" color="text.secondary">
-              Generating verified checkout link…
-            </Typography>
-          ) : handoffResult ? (
-            <Alert severity={handoffResult.isFallback ? 'info' : 'success'} sx={{ mt: 1 }}>
-              {handoffResult.message}
-            </Alert>
-          ) : null}
-        </DialogContent>
-        <DialogActions sx={{ px: 3, py: 2 }}>
-          <Button onClick={() => setHandoffOpen(false)} color="inherit">
-            Cancel
-          </Button>
-          <Button
-            component="a"
-            href={handoffResult?.url || offer.bookingUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            variant="contained"
-            disabled={handoffLoading}
-            data-testid="proceed-checkout-link"
-          >
-            Proceed to Checkout
-          </Button>
-        </DialogActions>
-      </Dialog>
     </div>
   );
 }

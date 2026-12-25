@@ -162,3 +162,46 @@ export function CubeScaleIcon({ size = 15, ...rest }: IconProps) {
     </svg>
   );
 }
+
+export function UsersIcon({ size = 15, ...rest }: IconProps) {
+  return (
+    <svg {...base(size)} {...rest}>
+      <path d="M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20" />
+      <circle cx="10" cy="8.5" r="3" />
+      <path d="M20 20v-1.2a3 3 0 0 0-2.2-2.9" />
+      <path d="M15.5 5.8a2.8 2.8 0 0 1 0 5.4" />
+    </svg>
+  );
+}
+
+export function SparkleUpIcon({ size = 15, ...rest }: IconProps) {
+  return (
+    <svg {...base(size)} {...rest}>
+      <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z" />
+      <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z" />
+    </svg>
+  );
+}
+
+export function PlaneIcon({ size = 15, ...rest }: IconProps) {
+  return (
+    <svg {...base(size)} {...rest}>
+      <path d="M21 15.5l-7-3.5V5a2 2 0 0 0-4 0v7L3 15.5v2.2l7-1.9v3.6L8 21v1.4l4-1 4 1V21l-2-1.6v-3.6l7 1.9v-2.2z" />
+    </svg>
+  );
+}
+
+export function TrainIcon({ size = 15, ...rest }: IconProps) {
+  return (
+    <svg {...base(size)} {...rest}>
+      <rect x="5" y="3" width="14" height="14" rx="3" />
+      <line x1="5" y1="11" x2="19" y2="11" />
+      <line x1="12" y1="3" x2="12" y2="11" />
+      <circle cx="9" cy="14" r="1" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="14" r="1" fill="currentColor" stroke="none" />
+      <line x1="8" y1="17" x2="6" y2="21" />
+      <line x1="16" y1="17" x2="18" y2="21" />
+    </svg>
+  );
+}
+

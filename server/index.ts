@@ -5,10 +5,12 @@ import { buildAustinDemoResponse } from '../shared/demoData';
 import type { Category, ProviderHealth, SearchResponse } from '../shared/schema';
 import { fetchAlamoMarket, fetchAlamoSeatMap } from './adapters/alamo';
 import { fetchAmcSeatMap } from './adapters/amc';
+import { fetchLiveFlights } from './adapters/flights';
 import { fetchGeminiSearchGrounding } from './adapters/geminiSearch';
 import { fetchMovieGluPurchaseLink, fetchMovieGluShowtimes, readMovieGluConfig } from './adapters/movieglu';
 import { fetchSeatGeek } from './adapters/seatgeek';
 import { fetchTicketmaster } from './adapters/ticketmaster';
+import { fetchLiveTrains } from './adapters/trains';
 import { TTL, TtlCache } from './cache';
 import { ProviderCircuitBreaker } from './circuitBreaker';
 
@@ -30,6 +32,9 @@ app.get('/api/health', (c) => {
       seatgeek: Boolean(process.env.SEATGEEK_CLIENT_ID),
       ticketmaster: Boolean(process.env.TICKETMASTER_API_KEY),
       amc: Boolean(process.env.AMC_VENDOR_KEY),
+      duffel: Boolean(process.env.DUFFEL_API_KEY),
+      airlabs: Boolean(process.env.AIRLABS_API_KEY),
+      amtrakLive: process.env.ENABLE_LIVE_AMTRAK === '1',
       geminiSearch: Boolean(process.env.GEMINI_API_KEY),
     },
   });
@@ -47,9 +52,11 @@ app.get('/api/search', async (c) => {
 
   const alamoLive = process.env.ENABLE_LIVE_ALAMO === '1';
   const movieGluLive = Boolean(readMovieGluConfig());
+  const transportLive = Boolean(process.env.DUFFEL_API_KEY || process.env.AIRLABS_API_KEY || process.env.ENABLE_LIVE_AMTRAK === '1');
   const hasLiveKeys = Boolean(
     alamoLive ||
       movieGluLive ||
+      transportLive ||
       process.env.SEATGEEK_CLIENT_ID ||
       process.env.TICKETMASTER_API_KEY ||
       process.env.GEMINI_API_KEY,
@@ -88,9 +95,13 @@ app.get('/api/search', async (c) => {
     return res;
   };
 
-  // Run Tier-1 ticketing/cinema APIs and Tier-2 Gemini + Google Search Grounding gap-filler in parallel.
-  const [movieglu, sg, tm, alamo, gemini] = await Promise.all([
-    movieGluLive && category !== 'concert' && category !== 'live_theater'
+  const wantMovies = category === 'all' || category === 'movie';
+  const wantFlights = category === 'all' || category === 'flight';
+  const wantTrains = category === 'all' || category === 'train';
+
+  // Run Tier-1 ticketing/cinema/transport APIs and Tier-2 Gemini + Google Search Grounding gap-filler in parallel.
+  const [movieglu, sg, tm, alamo, flights, trains, gemini] = await Promise.all([
+    movieGluLive && wantMovies
       ? runGuarded('movieglu', 'MovieGlu', 'MovieGlu Live Showtimes', 'api', () =>
           fetchMovieGluShowtimes({ postalCode, radiusMiles, partySize }),
         )
@@ -104,18 +115,33 @@ app.get('/api/search', async (c) => {
     runGuarded('alamo', 'Alamo', 'Alamo Drafthouse Cinema', 'api', () =>
       fetchAlamoMarket({ postalCode, category, partySize }, alamoLive),
     ),
+    wantFlights
+      ? runGuarded('duffel', 'Duffel', 'Duffel Air Seat Maps', 'api', () =>
+          fetchLiveFlights({ postalCode, partySize }),
+        )
+      : Promise.resolve(null),
+    wantTrains
+      ? runGuarded('amtrak_gtfs', 'Amtrak GTFS', 'Amtrak Public GTFS Feed', 'api', () =>
+          fetchLiveTrains({ postalCode, partySize }),
+        )
+      : Promise.resolve(null),
     runGuarded('gemini_search', 'Google Search', 'Google Search (Gemini Grounded)', 'search_grounding', () =>
       fetchGeminiSearchGrounding({ postalCode, radiusMiles, category, partySize }, process.env.GEMINI_API_KEY),
     ),
   ]);
 
   // Tier-1 sources come first so dedupeOccurrences always preserves live seat maps & listings while Gemini fills gaps.
-  const liveItems = [...(movieglu?.items ?? []), ...alamo.items, ...sg.items, ...tm.items, ...gemini.items];
+  const liveItems = [
+    ...(movieglu?.items ?? []),
+    ...alamo.items,
+    ...sg.items,
+    ...tm.items,
+    ...(flights?.items ?? []),
+    ...(trains?.items ?? []),
+    ...gemini.items,
+  ];
   const hasLiveMovies = liveItems.some((i) => i.category === 'movie');
-  const fallbackCinema =
-    !hasLiveMovies && category !== 'concert' && category !== 'live_theater'
-      ? demo.occurrences.filter((o) => o.category === 'movie')
-      : [];
+  const fallbackCinema = wantMovies && !hasLiveMovies ? demo.occurrences.filter((o) => o.category === 'movie') : [];
 
   const merged = dedupeOccurrences([...liveItems, ...fallbackCinema], partySize);
 
@@ -128,14 +154,47 @@ app.get('/api/search', async (c) => {
       alamo.health,
       sg.health,
       tm.health,
+      ...(flights ? [flights.health] : []),
+      ...(trains ? [trains.health] : []),
       gemini.health,
-      ...demo.providers.filter((p) => !['movieglu', 'alamo', 'seatgeek', 'ticketmaster', 'gemini_search'].includes(p.providerId)),
+      ...demo.providers.filter(
+        (p) => !['movieglu', 'alamo', 'seatgeek', 'ticketmaster', 'duffel', 'airlabs', 'amtrak_gtfs', 'gemini_search'].includes(p.providerId),
+      ),
     ],
     days: rollupByDay(merged),
     occurrences: merged,
   };
 
   cache.set(cacheKey, response, TTL.DISCOVERY_MS);
+  return c.json(response);
+});
+
+/** Dedicated flights & trains seat-map endpoint with honest live/demo provenance. */
+app.get('/api/transport', async (c) => {
+  const postalCode = (c.req.query('postalCode') || '78724').trim();
+  const radiusMiles = Math.max(1, Math.min(75, Number(c.req.query('radiusMiles') || 15)));
+  const rawCat = (c.req.query('category') || 'all').trim();
+  const category: 'all' | 'flight' | 'train' = rawCat === 'flight' || rawCat === 'train' ? rawCat : 'all';
+  const partySize = Math.max(1, Math.min(8, Number(c.req.query('partySize') || 2)));
+
+  const [flights, trains] = await Promise.all([
+    category === 'all' || category === 'flight' ? fetchLiveFlights({ postalCode, partySize }) : Promise.resolve(null),
+    category === 'all' || category === 'train' ? fetchLiveTrains({ postalCode, partySize }) : Promise.resolve(null),
+  ]);
+
+  const occurrences = [...(flights?.items ?? []), ...(trains?.items ?? [])];
+  const providers = [...(flights ? [flights.health] : []), ...(trains ? [trains.health] : [])];
+  const hasLive = providers.some((p) => p.state === 'live');
+
+  const response: SearchResponse = {
+    query: { postalCode, radiusMiles, category, partySize },
+    mode: hasLive ? 'hybrid' : 'demo',
+    generatedAt: new Date().toISOString(),
+    providers,
+    days: rollupByDay(occurrences),
+    occurrences,
+  };
+
   return c.json(response);
 });
 

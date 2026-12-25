@@ -48,6 +48,8 @@ const CATEGORIES: Array<{ value: 'all' | Category; label: string }> = [
   { value: 'movie', label: 'Movies' },
   { value: 'concert', label: 'Concerts' },
   { value: 'live_theater', label: 'Theater' },
+  { value: 'flight', label: 'Flights' },
+  { value: 'train', label: 'Trains' },
 ];
 
 interface Props {
@@ -355,6 +357,39 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
       </AppBar>
 
       <Container maxWidth="md" sx={{ pt: 2 }}>
+        {/* Visible single-row horizontally scrollable category strip (All, Movies, Concerts, Theater, Flights, Trains) */}
+        <Box
+          sx={{
+            display: 'flex',
+            gap: 0.75,
+            overflowX: 'auto',
+            flexWrap: 'nowrap',
+            scrollbarWidth: 'none',
+            pb: 1.25,
+            maxWidth: '100%',
+            '&::-webkit-scrollbar': { display: 'none' },
+          }}
+          role="tablist"
+          aria-label="Categories"
+        >
+          {CATEGORIES.map((c) => {
+            const active = query.category === c.value;
+            return (
+              <Chip
+                key={c.value}
+                role="tab"
+                aria-selected={active}
+                clickable
+                label={c.label}
+                color={active ? 'primary' : 'default'}
+                variant={active ? 'filled' : 'outlined'}
+                onClick={() => updateQuery({ category: c.value })}
+                sx={{ minHeight: 36, px: 0.75, fontWeight: 600, borderRadius: 99, flexShrink: 0 }}
+              />
+            );
+          })}
+        </Box>
+
         {/* Keep the search and key view switcher visible; secondary controls live in Filters. */}
         <Paper variant="outlined" className="bs-glass-panel" sx={{ p: 1.25, mb: 1.75, borderRadius: 3 }}>
           <Box
@@ -368,10 +403,10 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
             <TextField
               size="small"
               fullWidth
-              placeholder="Search movies, artists, or venues…"
+              placeholder="Search movies, concerts, flights, or trains…"
               value={query.query}
               onChange={(e) => updateQuery({ query: e.target.value })}
-              slotProps={{ htmlInput: { 'aria-label': 'Search movies, artists, or venues' } }}
+              slotProps={{ htmlInput: { 'aria-label': 'Search movies, concerts, flights, or trains' } }}
               sx={{ gridColumn: { xs: '1 / -1', sm: 'auto' }, minWidth: 0 }}
             />
             <TextField
@@ -416,25 +451,7 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
 
           <Collapse in={filtersOpen}>
             <Box sx={{ pt: 1.75, mt: 1.5, borderTop: '1px solid', borderColor: 'divider', display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
-                <Box sx={{ display: 'flex', gap: 0.75, overflowX: 'auto', scrollbarWidth: 'none' }} role="tablist" aria-label="Event categories">
-                  {CATEGORIES.map((c) => {
-                    const active = query.category === c.value;
-                    return (
-                      <Chip
-                        key={c.value}
-                        role="tab"
-                        aria-selected={active}
-                        clickable
-                        label={c.label}
-                        color={active ? 'primary' : 'default'}
-                        variant={active ? 'filled' : 'outlined'}
-                        onClick={() => updateQuery({ category: c.value })}
-                        sx={{ minHeight: 36, px: 0.75, fontWeight: 600, borderRadius: 99 }}
-                      />
-                    );
-                  })}
-                </Box>
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 1, flexWrap: 'wrap' }}>
                 <Chip
                   clickable
                   label="Live URL"
@@ -667,7 +684,9 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
           onToggleCompare={toggleCompareSeat}
           onToggleHudHidden={() => setHudHidden(!hudHidden)}
           onOpenVenue3D={
-            activeStudioTarget.occ.category !== 'movie' ? () => openVenue3D(activeStudioTarget.occ) : undefined
+            activeStudioTarget.occ.category === 'concert' || activeStudioTarget.occ.category === 'live_theater'
+              ? () => openVenue3D(activeStudioTarget.occ)
+              : undefined
           }
         />
       )}

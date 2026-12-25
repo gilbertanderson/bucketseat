@@ -3,11 +3,13 @@ import { dedupeOccurrences } from '../shared/dedupe';
 import type { SearchResponse, SourceRef } from '../shared/schema';
 import { parseAlamoSchedule, parseAlamoSeatMap, resolveAlamoMarket } from './adapters/alamo';
 import { parseAmcSeatingLayout } from './adapters/amc';
+import { parseDuffelSeatMap } from './adapters/flights';
 import {
   extractJsonFromModelText,
   fetchGeminiSearchGrounding,
   parseGeminiGroundedResponse,
 } from './adapters/geminiSearch';
+import { parseAmtrakTrainsPayload } from './adapters/trains';
 import { ProviderCircuitBreaker } from './circuitBreaker';
 import { app } from './index';
 
@@ -329,3 +331,114 @@ describe('ProviderCircuitBreaker', () => {
     expect(cb.isOpen('seatgeek', t0 + 5000)).toBe(false);
   });
 });
+
+describe('Transport adapters (Duffel seat maps & Amtrak GTFS) and /api/transport', () => {
+  it('parses Duffel /air/seat_maps cabins, aisles, wings, and disclosures into SeatMapGrid', () => {
+    const grid = parseDuffelSeatMap(
+      {
+        data: [
+          {
+            id: 'sm-1',
+            cabins: [
+              {
+                cabin_class: 'economy',
+                wings: { first_row_index: 0, last_row_index: 1 },
+                rows: [
+                  {
+                    sections: [
+                      {
+                        elements: [
+                          {
+                            type: 'seat',
+                            designator: '12A',
+                            available_services: [{ id: 's1', total_amount: '24.00', total_currency: 'USD' }],
+                            disclosures: ['No window beside seat'],
+                          },
+                          {
+                            type: 'seat',
+                            designator: '12B',
+                            available_services: [],
+                          },
+                        ],
+                      },
+                      {
+                        elements: [
+                          {
+                            type: 'seat',
+                            designator: '12C',
+                            available_services: [{ id: 's2', total_amount: '19.00', total_currency: 'USD' }],
+                            disclosures: ['Extra legroom exit row'],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      { ...MOCK_SOURCE, providerId: 'duffel', label: 'Duffel', fullName: 'Duffel Air Seat Maps' },
+      { modelCode: 'A321neo', routeLabel: 'AUS → JFK' },
+    );
+    expect(grid).not.toBeNull();
+    expect(grid!.venueTemplate).toBe('aircraft');
+    expect(grid!.transportMeta?.wingRowRange).toEqual([0, 1]);
+    expect(grid!.cells.find((c) => c.id === '12A')?.state).toBe('open');
+    expect(grid!.cells.find((c) => c.id === '12A')?.windowAlignment).toBe('wall');
+    expect(grid!.cells.find((c) => c.id === '12B')?.state).toBe('taken');
+    expect(grid!.cells.find((c) => c.state === 'aisle')).toBeDefined();
+    expect(grid!.cells.find((c) => c.id === '12C')?.pitchInches).toBe(36);
+  });
+
+  it('parses Amtrak trains payload into normalized rail occurrences', () => {
+    const items = parseAmtrakTrainsPayload(
+      {
+        '2154': [
+          {
+            trainNum: '2154',
+            routeName: 'Acela',
+            origCode: 'WAS',
+            destCode: 'NYP',
+            origName: 'Washington Union Station',
+            stations: [{ code: 'WAS', schDep: '2026-12-17T09:05:00' }],
+          },
+        ],
+      },
+      2,
+      '2026-12-17T08:00:00Z',
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0].category).toBe('train');
+    expect(items[0].venue.venueTemplate).toBe('train');
+    expect(items[0].offers[0].seatMap?.transportMeta?.modelCode).toBe('ACELA');
+  });
+
+  it('serves /api/transport, /api/search?category=flight|train, and exposes transport health flags', async () => {
+    const healthRes = await app.request('/api/health');
+    const health = (await healthRes.json()) as {
+      configuredProviders: { duffel: boolean; airlabs: boolean; amtrakLive: boolean };
+    };
+    expect(typeof health.configuredProviders.duffel).toBe('boolean');
+    expect(typeof health.configuredProviders.airlabs).toBe('boolean');
+    expect(typeof health.configuredProviders.amtrakLive).toBe('boolean');
+
+    const tRes = await app.request('/api/transport?postalCode=78724&partySize=2');
+    expect(tRes.status).toBe(200);
+    const tJson = (await tRes.json()) as SearchResponse;
+    expect(tJson.occurrences.some((o) => o.category === 'flight')).toBe(true);
+    expect(tJson.occurrences.some((o) => o.category === 'train')).toBe(true);
+
+    const fRes = await app.request('/api/search?postalCode=78724&partySize=2&category=flight');
+    const fJson = (await fRes.json()) as SearchResponse;
+    expect(fJson.occurrences.length).toBeGreaterThanOrEqual(4);
+    expect(fJson.occurrences.every((o) => o.category === 'flight')).toBe(true);
+
+    const rRes = await app.request('/api/search?postalCode=78724&partySize=2&category=train');
+    const rJson = (await rRes.json()) as SearchResponse;
+    expect(rJson.occurrences.length).toBeGreaterThanOrEqual(3);
+    expect(rJson.occurrences.every((o) => o.category === 'train')).toBe(true);
+  });
+});
+

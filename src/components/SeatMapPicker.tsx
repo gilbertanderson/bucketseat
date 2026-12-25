@@ -4,9 +4,8 @@ import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import { useMemo } from 'react';
-import { scoreSeatCell } from '../../shared/scoring';
+import { computeCabinMetrics, isCabinTemplate, scoreSeatCell } from '../../shared/scoring';
 import type { AggregatedOccurrence, ProviderOffer, SourceRef } from '../data/sources';
-import { SeatSelectionTimer } from './SeatSelectionTimer';
 import { SeatGrid2D } from './SeatGrid2D';
 import { SourcePill } from './SourcePill';
 
@@ -26,7 +25,8 @@ interface Props {
 }
 
 /**
- * Cinema-style 2D seat picker. Picking a seat opens the persistent 70/30 3D studio.
+ * 2D seat preview picker aligned with read-only public live data inspection.
+ * Picking any open seat opens the persistent 70/30 Split 3D & WebXR studio.
  */
 export function SeatMapPicker({
   occurrence,
@@ -43,19 +43,22 @@ export function SeatMapPicker({
 }: Props) {
   const grid = offer.seatMap;
   const summary = offer.seatSummary;
+  const isCabin = grid ? isCabinTemplate(grid.venueTemplate) : false;
 
   const estimateSource: SourceRef = useMemo(
     () => ({
       providerId: 'bucketseat_estimate',
       label: 'Estimate',
-      fullName: 'BucketSeat 3D View & Sightline Estimate',
-      supplied: ['procedural 3D room view', 'seat sightline score', 'front-row check'],
+      fullName: isCabin ? 'BucketSeat 3D Cabin & Ergonomics Estimate' : 'BucketSeat 3D View & Sightline Estimate',
+      supplied: isCabin
+        ? ['procedural 3D cabin cutaway', '6\'4" knee-clearance check', 'window alignment estimate']
+        : ['procedural 3D room view', 'seat sightline score', 'front-row check'],
       tier: 'derived',
       checkedAt: offer.checkedAt,
       fromCache: false,
       derivedFrom: [offer.source],
     }),
-    [offer.checkedAt, offer.source],
+    [offer.checkedAt, offer.source, isCabin],
   );
 
   const activeSeat = useMemo(() => {
@@ -69,6 +72,11 @@ export function SeatMapPicker({
     [grid, activeSeat],
   );
 
+  const activeCabin = useMemo(
+    () => (grid && activeSeat && isCabin ? computeCabinMetrics(activeSeat, grid) : null),
+    [grid, activeSeat, isCabin],
+  );
+
   if (!grid || !summary) {
     return (
       <Paper variant="outlined" className="bs-glass-panel" sx={{ p: 2, mt: 1.5, borderRadius: 2.5 }}>
@@ -78,7 +86,7 @@ export function SeatMapPicker({
             <SourcePill source={offer.source} />
           </Box>
           <Button component="a" href={offer.bookingUrl} target="_blank" rel="noopener noreferrer" variant="outlined">
-            Check seats on {offer.source.label}
+            View on {offer.source.label}
           </Button>
         </Box>
       </Paper>
@@ -105,7 +113,9 @@ export function SeatMapPicker({
     >
       <div className="bs-ticket-header">
         <div className="bs-ticket-event">
-          <div className="bs-ticket-event-mark" aria-hidden="true">{occurrence.category === 'movie' ? '▶' : '✦'}</div>
+          <div className="bs-ticket-event-mark" aria-hidden="true">
+            {occurrence.category === 'flight' ? '✈' : occurrence.category === 'train' ? '🚆' : occurrence.category === 'movie' ? '▶' : '✦'}
+          </div>
           <div className="bs-ticket-event-copy">
             <Typography component="h2" variant="h6" className="bs-ticket-title">
               {occurrence.title}
@@ -128,9 +138,9 @@ export function SeatMapPicker({
         </div>
         <div className="bs-ticket-showtime-row">
           <div>
-            <span className="bs-ticket-eyebrow">Select seats</span>
+            <span className="bs-ticket-eyebrow">Preview seats</span>
             <span className="bs-ticket-seat-count">
-              {selectedSeatIds.length ? `${selectedSeatIds.length} selected` : `${partySize} ${partySize === 1 ? 'ticket' : 'tickets'}`}
+              {selectedSeatIds.length ? `${selectedSeatIds.length} selected` : `${partySize} ${partySize === 1 ? 'seat' : 'seats'}`}
             </span>
           </div>
           <div className="bs-ticket-showtime" aria-label={`${dateLabel} at ${timeLabel}`}>
@@ -171,7 +181,7 @@ export function SeatMapPicker({
           )}
           {summary.onlyPoorSeatsLeft && (
             <Alert severity="warning" sx={{ mb: 1.5 }}>
-              Open seats remain, but only in the front row or isolated singles for a party of {partySize}.
+              Open seats remain, but only in limited-view positions or isolated singles for a party of {partySize}.
             </Alert>
           )}
 
@@ -186,17 +196,23 @@ export function SeatMapPicker({
           <div className="bs-ticket-map-footer">
             {activeScore && (
               <div className="bs-ticket-sightline">
-                Sightline <strong>{activeScore.score}/100</strong> · {activeScore.reason}
+                {activeCabin
+                  ? `${activeCabin.pitchInches}" pitch · ${activeCabin.windowAlignment} · ${activeCabin.facing} · `
+                  : ''}
+                {isCabin ? 'Seat score ' : 'Sightline '}
+                <strong>{activeScore.score}/100</strong> · {activeScore.reason}
                 <SourcePill source={estimateSource} showFreshness={false} />
               </div>
             )}
           </div>
         </section>
 
-        <aside className="bs-ticket-summary" aria-label="Seat selection summary">
+        <aside className="bs-ticket-summary" aria-label="Seat preview summary">
           <div>
-            <span className="bs-ticket-eyebrow">Your selection</span>
-            <Typography component="h3" variant="h6" className="bs-ticket-section-title">Tickets</Typography>
+            <span className="bs-ticket-eyebrow">Your preview</span>
+            <Typography component="h3" variant="h6" className="bs-ticket-section-title">
+              {isCabin ? 'Cabin Seat' : 'Seat Preview'}
+            </Typography>
             <p className="bs-ticket-selected">
               {selectedSeatIds.length ? selectedSeatIds.join(' · ') : 'Choose seats from the map'}
             </p>
@@ -212,16 +228,18 @@ export function SeatMapPicker({
           </div>
 
           <div className="bs-ticket-total">
-            <span>Estimated total</span>
+            <span>Listed fare / price</span>
             <strong>{estimatedTotal == null ? '—' : `$${estimatedTotal.toFixed(2)}`}</strong>
             {estimatedTotal != null && (
               <small>
-                {offer.priceBasis === 'all_in' ? 'Provider-listed estimate' : 'Provider price; fees may apply'}
+                {offer.priceBasis === 'all_in' ? 'Provider-listed estimate' : 'Reference price only'}
               </small>
             )}
           </div>
 
-          <SeatSelectionTimer />
+          <div className="bs-preview-notice" data-testid="preview-only-notice">
+            Live seat preview · Purchasing deferred to a future release.
+          </div>
           <Button
             component="a"
             href={offer.bookingUrl}
@@ -232,10 +250,10 @@ export function SeatMapPicker({
             className="bs-ticket-continue"
             data-testid="continue-to-provider"
           >
-            Continue to {offer.source.label}
+            View on {offer.source.label}
           </Button>
           <p className="bs-ticket-provider-note">
-            Final seat availability and pricing are confirmed by {offer.source.label}.
+            Read-only live seat inspection. Purchasing is planned for a future iteration.
           </p>
         </aside>
       </div>
