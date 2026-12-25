@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { AuditoriumPresetId } from '../../shared/moviegluFallback';
 import type { SeatBlock, SeatCell, SeatMapGrid } from '../../shared/schema';
 import { computeOpticalMetrics, scoreSeatCell, type OpticalMetrics } from '../../shared/scoring';
@@ -109,8 +110,12 @@ export function resolveAuditoriumPreset(
   if (/imax|plf|xd|rpx|dolby cinema|70mm|ultra/.test(text)) return AUDITORIUM_PRESETS.imax_plf;
   if (/look|alamo|dine|recliner|ipic/.test(text)) return AUDITORIUM_PRESETS.dine_in_recliner;
   if (/indie|angelika|ifc|landmark|4k restoration/.test(text)) return AUDITORIUM_PRESETS.intimate_indie;
-  if (venueTemplate === 'arena') return { ...AUDITORIUM_PRESETS.imax_plf, screenY: 3.6 };
-  if (venueTemplate === 'hall') return { ...AUDITORIUM_PRESETS.standard_stadium, screenY: 2.8 };
+  if (venueTemplate === 'arena') {
+    return { ...AUDITORIUM_PRESETS.imax_plf, label: 'Concert Arena', accentColor: '#ff5ca8', screenY: 3.6, eyeOffsetY: 1.24 };
+  }
+  if (venueTemplate === 'hall') {
+    return { ...AUDITORIUM_PRESETS.standard_stadium, label: 'Concert Hall', accentColor: '#fbbf24', screenY: 2.8, eyeOffsetY: 1.2 };
+  }
   return AUDITORIUM_PRESETS.standard_stadium;
 }
 
@@ -272,3 +277,69 @@ export function buildAuditoriumThreeGroup(grid: SeatMapGrid, preset: AuditoriumP
 
   return group;
 }
+
+/**
+ * Merged per-preset cinema seat geometries (upholstery + curved headrest bolster + rounded armrests)
+ * so Auditorium renders all seats in just 2 InstancedMesh draw calls.
+ */
+export function buildCinemaSeatGeometries(preset: AuditoriumPreset): {
+  upholstery: THREE.BufferGeometry;
+  armrests: THREE.BufferGeometry;
+} {
+  const cushionW = preset.seatW - 0.1;
+  const cushion = new THREE.BoxGeometry(cushionW, 0.14, preset.seatD - 0.08);
+  cushion.translate(0, 0.24, -0.02);
+
+  // Rounded front thigh bolster so seat silhouettes read as plush recliners from overhead & seated angles
+  const thighBolster = new THREE.CylinderGeometry(0.072, 0.072, cushionW, 10);
+  thighBolster.rotateZ(Math.PI / 2);
+  thighBolster.translate(0, 0.24, -(preset.seatD * 0.5 - 0.02));
+
+  const backrest = new THREE.BoxGeometry(cushionW, 0.54, 0.15);
+  backrest.rotateX(-0.14);
+  backrest.translate(0, 0.54, preset.seatD * 0.34);
+
+  // Contoured curved headrest bolster sitting atop the backrest
+  const headrest = new THREE.CylinderGeometry(0.088, 0.088, cushionW * 0.88, 12);
+  headrest.rotateZ(Math.PI / 2);
+  headrest.scale(1, 0.9, 1.12);
+  headrest.translate(0, 0.85, preset.seatD * 0.42);
+
+  const upParts = [cushion, thighBolster, backrest, headrest];
+  const upNonIndexed = upParts.map((g) => g.toNonIndexed());
+  upParts.forEach((g) => g.dispose());
+  const upholstery = mergeGeometries(upNonIndexed);
+  upNonIndexed.forEach((g) => g.dispose());
+  if (!upholstery) {
+    throw new Error(`Failed to merge cinema upholstery geometry for preset ${preset.id}`);
+  }
+  upholstery.computeVertexNormals();
+  upholstery.computeBoundingSphere();
+
+  const armLen = preset.seatD - 0.06;
+  const armParts: THREE.BufferGeometry[] = [];
+  for (const side of [-1, 1]) {
+    const x = side * (preset.seatW / 2 - 0.025);
+    const body = new THREE.BoxGeometry(0.062, 0.085, armLen);
+    body.translate(x, 0.36, 0.02);
+    const cap = new THREE.CylinderGeometry(0.036, 0.036, armLen, 8);
+    cap.rotateX(Math.PI / 2);
+    cap.scale(0.95, 0.65, 1);
+    cap.translate(x, 0.405, 0.02);
+    const pedestal = new THREE.BoxGeometry(0.055, 0.28, 0.09);
+    pedestal.translate(x, 0.16, preset.seatD * 0.14);
+    armParts.push(body, cap, pedestal);
+  }
+  const armNonIndexed = armParts.map((g) => g.toNonIndexed());
+  armParts.forEach((g) => g.dispose());
+  const armrests = mergeGeometries(armNonIndexed);
+  armNonIndexed.forEach((g) => g.dispose());
+  if (!armrests) {
+    throw new Error(`Failed to merge cinema armrest geometry for preset ${preset.id}`);
+  }
+  armrests.computeVertexNormals();
+  armrests.computeBoundingSphere();
+
+  return { upholstery, armrests };
+}
+

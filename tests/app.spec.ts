@@ -13,10 +13,11 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     await expect(page.locator('html')).toHaveAttribute('data-surface', 'editorial');
     // Zero 3D canvas mounted on initial 2D landing
     await expect(page.locator('canvas')).toHaveCount(0);
-    await expect(page.getByRole('tab', { name: 'All' })).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: 'All' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Flights' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Trains' })).toBeVisible();
     await expect(page.locator('[aria-label="Availability by day"]')).toBeHidden();
     await page.getByTestId('toggle-filters').click();
-    await expect(page.getByRole('tab', { name: 'All' })).toBeVisible();
     await expect(page.locator('[aria-label="Availability by day"]')).toBeVisible();
     await page.getByTestId('toggle-filters').click();
 
@@ -62,7 +63,7 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
 
     const postalCode = page.getByRole('textbox', { name: 'Postal code' });
     const seats = page.getByRole('combobox', { name: 'Seats' });
-    const search = page.getByRole('textbox', { name: 'Search movies, artists, or venues' });
+    const search = page.getByRole('textbox', { name: 'Search movies, concerts, flights, or trains' });
     const filters = page.getByTestId('toggle-filters');
     await expect(postalCode).toBeVisible();
     await expect(seats).toBeVisible();
@@ -192,7 +193,7 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
 
     const picker = page.getByTestId('seat-map-picker');
     await expect(picker.getByRole('heading', { name: 'Choose your seats' })).toBeVisible();
-    await expect(picker.getByTestId('seat-selection-timer')).toContainText('provider confirms a hold');
+    await expect(picker.getByTestId('preview-only-notice')).toContainText('Purchasing deferred');
     await expect(picker.getByTestId('continue-to-provider')).toBeDisabled();
 
     const seat = picker.locator('button[data-seat-id]:not([disabled])').first();
@@ -203,14 +204,14 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     const studio = page.getByTestId('split-3d-studio');
     await expect(studio).toBeVisible();
     await expect(studio.locator('.bs-studio-dock [role="grid"]')).toBeVisible();
-    await expect(studio.getByTestId('seat-selection-timer')).toContainText('provider confirms a hold');
+    await expect(studio.getByTestId('preview-only-notice')).toContainText('Purchasing deferred');
     await expect(studio.getByText('Seat map source')).toBeVisible();
     await expect(studio.locator(`.bs-studio-dock button[data-seat-id="${seatId}"]`)).toHaveAttribute('aria-pressed', 'true');
 
     await studio.locator(`.bs-studio-dock button[data-seat-id="${seatId}"]`).click();
     await expect(page.getByTestId('split-3d-studio')).toHaveCount(0);
     await expect(picker).toBeVisible();
-    await expect(picker.getByTestId('seat-selection-timer')).toContainText('provider confirms a hold');
+    await expect(picker.getByTestId('preview-only-notice')).toContainText('Purchasing deferred');
     await expect(picker.getByText('Seat map source')).toBeVisible();
     await expect(picker.getByTestId('continue-to-provider')).toBeDisabled();
 
@@ -269,7 +270,7 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     await expect(studio.getByTestId('cinema-3d-viewer')).toBeVisible();
     await expect(studio.getByTestId('studio-back-btn')).toBeVisible();
     await expect(studio.locator('.bs-studio-dock [role="grid"]')).toBeVisible();
-    await expect(studio.getByTestId('seat-selection-timer')).toBeVisible();
+    await expect(studio.getByTestId('preview-only-notice')).toBeVisible();
     expect(errors).toEqual([]);
     await context.close();
   });
@@ -335,7 +336,7 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     await expect(viewer).toBeVisible();
     await expect(viewer).toHaveAttribute('data-camera-mode', 'first-person');
     await expect(studio.getByText(/First-person · Seat /)).toBeVisible();
-    await expect(studio.getByTestId('booking-handoff-btn')).toBeVisible();
+    await expect(studio.getByTestId('view-source-link')).toBeVisible();
 
     await expect.poll(async () => viewer.getAttribute('data-eye-z')).not.toBeNull();
     const firstSeat = await viewer.getAttribute('data-zoomed-seat');
@@ -369,10 +370,84 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
       .poll(async () => `${await viewer.getAttribute('data-eye-x')},${await viewer.getAttribute('data-eye-z')}`)
       .not.toBe(`${firstEye.x},${firstEye.z}`);
 
-    await studio.getByTestId('booking-handoff-btn').click();
-    await expect(page.getByRole('dialog', { name: 'Ticketing Handoff' })).toBeVisible();
-    await page.getByRole('button', { name: 'Cancel' }).click();
-    await expect(studio).toBeVisible();
+    await expect(studio.getByTestId('view-source-link')).toHaveAttribute('target', '_blank');
+    expect(errors).toEqual([]);
+  });
+
+  test('Flights: cabin seat map with zones/EXIT opens 3D aircraft cabin, 6\'4" knee check & 1:20 fuselage cutaway', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+
+    await page.goto('/bucketseat/');
+    await page.getByRole('tab', { name: 'Flights' }).click();
+    await expect(page.getByText(/A321neo/).first()).toBeVisible();
+    await page.locator('button.avail-clickable').first().click();
+
+    const picker = page.getByTestId('seat-map-picker');
+    await expect(picker).toBeVisible();
+    await expect(picker.locator('.bs-cabin-zone-divider').first()).toBeVisible();
+    await picker.locator('button[data-seat-id]:not([disabled])').first().click();
+
+    const studio = page.getByTestId('split-3d-studio');
+    const viewer = studio.getByTestId('cinema-3d-viewer');
+    await expect(viewer).toHaveAttribute('data-venue-template', 'aircraft');
+    await expect(studio.getByTestId('optical-telemetry')).toContainText(/pitch/);
+
+    await studio.getByTestId('toggle-crowd').click();
+    await expect(studio.getByTestId('crowd-obstruction-pill')).toContainText(/6'4" knees/);
+
+    await studio.getByTestId('toggle-dollhouse').click();
+    await expect(viewer).toHaveAttribute('data-dollhouse', 'true');
+    expect(errors).toEqual([]);
+  });
+
+  test('Trains: railcar seat map opens 3D train cabin with facing telemetry & 1:20 railcar cutaway', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+
+    await page.goto('/bucketseat/');
+    await page.getByRole('tab', { name: 'Trains' }).click();
+    await expect(page.getByText(/Acela/).first()).toBeVisible();
+    await page.locator('button.avail-clickable').first().click();
+
+    const picker = page.getByTestId('seat-map-picker');
+    await expect(picker).toBeVisible();
+    await expect(picker.locator('.bs-cabin-table-bar').first()).toBeVisible();
+    await picker.locator('button[data-seat-id]:not([disabled])').first().click();
+
+    const studio = page.getByTestId('split-3d-studio');
+    const viewer = studio.getByTestId('cinema-3d-viewer');
+    await expect(viewer).toHaveAttribute('data-venue-template', 'train');
+    await expect(studio.getByTestId('optical-telemetry')).toContainText(/Forward|Backward/);
+
+    await studio.getByTestId('toggle-dollhouse').click();
+    await expect(viewer).toHaveAttribute('data-dollhouse', 'true');
+    expect(errors).toEqual([]);
+  });
+
+  test('Concert Arena loads with live crowd atmosphere and cycles 6\'4" standing obstruction check', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+
+    await page.goto('/bucketseat/');
+    await page.getByRole('tab', { name: 'Concerts' }).click();
+    await page.getByRole('button', { name: 'Pick seats' }).first().click();
+    await page.getByTestId('pick-best-3d').click();
+
+    const studio = page.getByTestId('split-3d-studio');
+    const viewer = studio.getByTestId('cinema-3d-viewer');
+    await expect(viewer).toHaveAttribute('data-venue-template', 'arena');
+    await expect(viewer).toHaveAttribute('data-crowd-mode', 'crowd');
+
+    await studio.getByTestId('toggle-crowd').click();
+    await expect(viewer).toHaveAttribute('data-crowd-mode', 'tall_ahead');
+    await expect(studio.getByTestId('crowd-obstruction-pill')).toBeVisible();
     expect(errors).toEqual([]);
   });
 });

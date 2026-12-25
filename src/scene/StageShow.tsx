@@ -4,23 +4,24 @@ import { AdditiveBlending, Color, Group, Mesh, MeshBasicMaterial, MeshStandardMa
 import { STAGE } from '../data/venue';
 import { useStore } from '../store';
 import { EVENT_BY_ID } from '../data/events';
+import { ConcertAfterglowBackdrop, StageHazeLayer } from '../three/VenueEnvironments';
 
 const PERFORMERS = [-4.2, -1.4, 1.4, 4.2];
 const BEAMS = [-6, -3.6, -1.2, 1.2, 3.6, 6];
 const BARS = Array.from({ length: 10 }, (_, i) => -6.75 + i * 1.5);
 
-/** Performers, moving light beams and LED bars, timed to a shared beat. */
+/** Performers, starburst backdrop, haze, moving light beams and LED bars, timed to a shared beat. */
 export function StageShow() {
   const eventId = useStore((s) => s.eventId);
   const motion = !useStore((s) => s.reducedMotion);
   const hue = EVENT_BY_ID.get(eventId)!.hue;
   const performers = useRef<Group[]>([]);
   const beams = useRef<Mesh[]>([]);
-  const barMat = useMemo(() => new MeshStandardMaterial({ color: '#000000', emissive: new Color(), emissiveIntensity: 1.1 }), []);
-  const beamMat = useMemo(() => new MeshBasicMaterial({ transparent: true, opacity: 0.13, blending: AdditiveBlending, depthWrite: false }), []);
-  const bodyMat = useMemo(() => new MeshStandardMaterial({ color: '#16131d', roughness: 0.6, emissive: new Color(), emissiveIntensity: 0.35 }), []);
-  const a = useMemo(() => new Color().setHSL(hue, 0.9, 0.5), [hue]);
-  const b = useMemo(() => new Color().setHSL((hue + 0.33) % 1, 0.9, 0.5), [hue]);
+  const barMat = useMemo(() => new MeshStandardMaterial({ color: '#000000', emissive: new Color(), emissiveIntensity: 1.25 }), []);
+  const beamMat = useMemo(() => new MeshBasicMaterial({ transparent: true, opacity: 0.16, blending: AdditiveBlending, depthWrite: false, toneMapped: false }), []);
+  const bodyMat = useMemo(() => new MeshStandardMaterial({ color: '#16131d', roughness: 0.6, emissive: new Color(), emissiveIntensity: 0.45 }), []);
+  const a = useMemo(() => new Color().setHSL(hue, 0.9, 0.52), [hue]);
+  const b = useMemo(() => new Color().setHSL((hue + 0.33) % 1, 0.9, 0.55), [hue]);
 
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
@@ -42,6 +43,9 @@ export function StageShow() {
 
   return (
     <group>
+      {/* Blazing SOLARA-style starburst LED wall behind performers */}
+      <ConcertAfterglowBackdrop width={STAGE.width * 0.92} height={7.8} position={[0, STAGE.height + 3.9, -8.55]} />
+      <StageHazeLayer width={STAGE.width * 1.25} height={6.2} baseZ={-3.8} baseY={STAGE.height + 2.4} opacityScale={0.85} />
       {PERFORMERS.map((x, i) => (
         <group key={x} position={[x, STAGE.height, STAGE.focus.z + (i % 2 ? 0.6 : -0.4)]} ref={(g) => { if (g) performers.current[i] = g; }}>
           <mesh position={[0, 0.85, 0]} material={bodyMat}>
@@ -60,7 +64,7 @@ export function StageShow() {
       {BEAMS.map((x, i) => (
         <group key={x} position={[x, 11, -5]}>
           <mesh ref={(m) => { if (m) beams.current[i] = m; }} material={beamMat}>
-            <coneGeometry args={[1.6, 10, 24, 1, true]} onUpdate={(g) => g.translate(0, -5, 0)} />
+            <coneGeometry args={[1.95, 10.6, 24, 1, true]} onUpdate={(g) => g.translate(0, -5.3, 0)} />
           </mesh>
         </group>
       ))}

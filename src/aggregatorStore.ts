@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { buildAustinDemoResponse } from '../shared/demoData';
 import { buildMovieGluFallbackOccurrences } from '../shared/moviegluFallback';
-import { pickContiguousFromSeed } from '../shared/scoring';
+import { isCabinTemplate, pickContiguousFromSeed } from '../shared/scoring';
 import type { AggregatedOccurrence, Category, ProviderOffer, SearchQuery, SearchResponse } from '../shared/schema';
 import { rankBestGroupSeats, resolveAuditoriumPreset } from './three/AuditoriumBuilder';
 import type { ColorMode } from './design/muiTheme';
@@ -142,9 +142,10 @@ export const useAggregatorStore = create<AggregatorState>((set, get) => ({
   search: async () => {
     const { query } = get();
     const apiBase = (import.meta.env.VITE_API_BASE as string | undefined) ?? (import.meta.env.DEV ? '' : null);
+    const wantMovies = query.category === 'all' || query.category === 'movie';
     const buildOfflineResponse = (): SearchResponse => {
       const base = buildAustinDemoResponse(query);
-      if (query.category === 'concert' || query.category === 'live_theater') return base;
+      if (!wantMovies) return base;
       const mg = buildMovieGluFallbackOccurrences({ postalCode: query.postalCode, partySize: query.partySize });
       return {
         ...base,
@@ -167,7 +168,7 @@ export const useAggregatorStore = create<AggregatorState>((set, get) => ({
       });
       const [searchRes, showtimesRes] = await Promise.all([
         fetch(`${apiBase}/api/search?${params.toString()}`, { signal: AbortSignal.timeout(3500) }),
-        query.category !== 'concert' && query.category !== 'live_theater'
+        wantMovies
           ? fetch(`${apiBase}/api/showtimes?${params.toString()}`, { signal: AbortSignal.timeout(3500) }).catch(() => null)
           : Promise.resolve(null),
       ]);
@@ -265,12 +266,13 @@ export const useAggregatorStore = create<AggregatorState>((set, get) => ({
     const found = findActiveOffer(response, activeOccurrenceId, activeOfferId);
     if (!found) return;
     const seatMap = found.offer.seatMap;
+    const isCabin = seatMap ? isCabinTemplate(seatMap.venueTemplate) : false;
     const preset = resolveAuditoriumPreset(
       found.occ.formatTags,
       found.occ.venue.name,
       seatMap?.venueTemplate ?? found.occ.venue.venueTemplate,
     );
-    const ranked = seatMap ? rankBestGroupSeats(seatMap, query.partySize, preset) : [];
+    const ranked = !isCabin && seatMap ? rankBestGroupSeats(seatMap, query.partySize, preset) : [];
     const best = ranked[0] ?? found.offer.seatSummary?.bestBlock;
     if (
       !best ||
@@ -354,5 +356,7 @@ export function filterAndSortOccurrences(
 export function formatCategory(cat: Category): string {
   if (cat === 'movie') return 'Movies';
   if (cat === 'concert') return 'Concerts';
+  if (cat === 'flight') return 'Flights';
+  if (cat === 'train') return 'Trains';
   return 'Live Theater';
 }
