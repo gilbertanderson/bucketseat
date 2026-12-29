@@ -1,6 +1,7 @@
-import { BufferGeometry, CylinderGeometry, RingGeometry, BoxGeometry } from 'three';
+import { BoxGeometry, BufferGeometry, CylinderGeometry, RingGeometry, Shape, ExtrudeGeometry } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BALCONY } from '../data/venue';
+import { safeMergeGeometries } from '../three/geometryUtils';
 
 const DEG = Math.PI / 180;
 const SPAN = 52 * DEG;
@@ -39,13 +40,28 @@ export function balconySlab(): BufferGeometry {
   return mergeGeometries(parts.map((p) => p.toNonIndexed()))!;
 }
 
-/** Seat: a cushion and a backrest. The sitter faces local -z. */
+/** Lightweight sculpted curved-top stadium chair (~64 tris/seat for fast 2.6k–14.4k instancing). Sitter faces local -z. */
 export function seatGeometry() {
-  const cushion = new BoxGeometry(0.44, 0.1, 0.42);
+  // Contoured rounded seat pan
+  const cushion = new BoxGeometry(0.43, 0.095, 0.41);
   cushion.translate(0, 0.42, 0);
-  const back = new BoxGeometry(0.44, 0.5, 0.07);
-  back.translate(0, 0.66, 0.2);
-  const base = new BoxGeometry(0.08, 0.38, 0.3);
-  base.translate(0, 0.19, 0.02);
-  return mergeGeometries([cushion, back, base])!;
+
+  // Curved-arch ergonomic backrest profile (catches arena rim highlights cleanly across 7k+ seats)
+  const arch = new Shape();
+  arch.moveTo(-0.215, -0.24);
+  arch.lineTo(0.215, -0.24);
+  arch.lineTo(0.215, 0.12);
+  arch.quadraticCurveTo(0.215, 0.25, 0, 0.265);
+  arch.quadraticCurveTo(-0.215, 0.25, -0.215, 0.12);
+  arch.closePath();
+  const back = new ExtrudeGeometry(arch, { depth: 0.082, bevelEnabled: false, curveSegments: 4, steps: 1 });
+  back.translate(0, 0, -0.041);
+  back.rotateX(-0.14);
+  back.translate(0, 0.67, 0.195);
+
+  // Slim center pedestal stanchion
+  const base = new BoxGeometry(0.085, 0.38, 0.24);
+  base.translate(0, 0.19, 0.03);
+
+  return safeMergeGeometries([cushion, back, base], 'stadium-seat');
 }

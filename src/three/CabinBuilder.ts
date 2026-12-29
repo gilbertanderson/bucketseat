@@ -228,14 +228,15 @@ export function cabinSeatWorldPosition(
   // Angle window seats toward the window & horizon so sky/wings/clouds or passing hills frame cleanly beside legroom
   const isWindow = cell.features?.includes('window') ?? false;
   const isAircraft = grid.venueTemplate === 'aircraft';
-  const eyeLift = isAircraft ? 0.04 : 0.08;
-  const eyeX = x - (isWindow && isAircraft ? Math.sign(x) * 0.04 : 0);
-  const sideBias = isWindow ? Math.sign(x) * (isAircraft ? 2.05 : 1.55) : -Math.sign(x) * 0.18;
-  const eye: [number, number, number] = [eyeX, y + preset.eyeOffsetY + eyeLift, z + (isBackward ? -0.08 : 0.08)];
+  const eyeLift = isAircraft ? 0.03 : 0.08;
+  const eyeX = x - (isWindow && isAircraft ? Math.sign(x) * 0.08 : 0);
+  const eyeZ = z + (isBackward ? -0.14 : isAircraft && isWindow ? 0.16 : 0.08);
+  const sideBias = isWindow ? Math.sign(x) * (isAircraft ? 1.05 : 1.55) : -Math.sign(x) * 0.18;
+  const eye: [number, number, number] = [eyeX, y + preset.eyeOffsetY + eyeLift, eyeZ];
   const lookTarget: [number, number, number] = [
     eyeX + sideBias,
-    y + preset.eyeOffsetY + eyeLift - 0.05,
-    z + forwardZ * (isWindow ? (isAircraft ? 1.65 : 2.15) : 3.0),
+    y + preset.eyeOffsetY + eyeLift - 0.04,
+    z + forwardZ * (isWindow ? (isAircraft ? 2.25 : 2.15) : 3.0),
   ];
 
   return { pos: [x, y, z], eye, lookTarget, facingYaw };
@@ -309,7 +310,7 @@ export function buildAircraftSeatGeometries(preset: CabinPreset): {
   // Subtle sculpted upper IFE housing bezel frame on rear shell
   const ifeBezel = new RoundedBoxGeometry(w * 0.76, 0.23, 0.026, 1, 0.012);
   ifeBezel.rotateX(-0.15);
-  ifeBezel.translate(0, 0.875, d * 0.415);
+  ifeBezel.translate(0, 0.832, d * 0.418);
   frameParts.push(ifeBezel);
 
   // Folded tray table rim & central circular latch knob
@@ -318,7 +319,7 @@ export function buildAircraftSeatGeometries(preset: CabinPreset): {
   trayLip.translate(0, 0.59, d * 0.445);
   const latch = new THREE.CylinderGeometry(0.018, 0.018, 0.022, 10);
   latch.rotateX(Math.PI / 2 - 0.15);
-  latch.translate(0, 0.705, d * 0.432);
+  latch.translate(0, 0.69, d * 0.434);
   frameParts.push(trayLip, latch);
 
   // Angled A-frame aluminum legs & sculpted tapered armrests

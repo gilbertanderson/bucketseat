@@ -163,11 +163,16 @@ function FlatCameraRig({
     if (isCabin) {
       const dims = computeCabinDimensions(grid, cabinPreset);
       const midZ = (dims.frontZ + dims.backZ) / 2;
+      const isAircraft = grid.venueTemplate === 'aircraft';
       return {
         overviewPos: new THREE.Vector3(0, dims.height * 0.72, dims.backZ - 0.55),
         overviewTarget: new THREE.Vector3(0, 0.75, midZ - 1.5),
-        dollhousePos: new THREE.Vector3(dims.width * 1.45 + 4.4, dims.height * 2.1 + 3.2, midZ + 4.8),
-        dollhouseTarget: new THREE.Vector3(0, 0.55, midZ),
+        dollhousePos: isAircraft
+          ? new THREE.Vector3(dims.width * 2.1 + 8.6, dims.height * 2.7 + 5.6, dims.frontZ - 6.0)
+          : new THREE.Vector3(dims.width * 1.85 + 6.4, dims.height * 2.1 + 3.6, dims.frontZ - 4.2),
+        dollhouseTarget: isAircraft
+          ? new THREE.Vector3(0, 0.7, midZ + 0.5)
+          : new THREE.Vector3(0, 0.75, midZ),
       };
     }
     return {
@@ -993,20 +998,21 @@ function Auditorium({
     acousticPleatGeo.dispose();
   }, [carpetDiff, carpetNor, carpetRough, velvetCurtainGeo, acousticPleatGeo]);
 
+  const cinemaSideX = Math.max(screenW * 0.5 + 1.25, width * 0.47);
   const cinemaSconces = useMemo<SconcePlacement[]>(() => {
     const out: SconcePlacement[] = [];
     const n = Math.min(3, Math.max(2, Math.floor(depth / 4.2)));
     for (const side of [-1, 1] as const) {
       for (let i = 0; i < n; i++) {
         out.push({
-          pos: [side * (width / 2 - 0.18), 2.55, 1.9 + i * 3.6],
+          pos: [side * (cinemaSideX - 0.18), 2.55, 1.9 + i * 3.6],
           rotY: side === -1 ? Math.PI / 2 : -Math.PI / 2,
           scale: 1.45,
         });
       }
     }
     return out;
-  }, [width, depth]);
+  }, [cinemaSideX, depth]);
 
   return (
     <group>
@@ -1144,7 +1150,7 @@ function Auditorium({
           {((!isMR && !dollhouseMode) || (isMR && vis.showShell)) && (
             <group>
               {[-1, 1].map((side) => (
-                <group key={side} position={[side * (width / 2), 0, 0]}>
+                <group key={side} position={[side * cinemaSideX, 0, 0]}>
                   <mesh position={[0, 4.6, depth / 2 - 1]} rotation={[0, side === -1 ? Math.PI / 2 : -Math.PI / 2, 0]}>
                     <planeGeometry args={[depth + 2.4, 9.6]} />
                     <meshStandardMaterial color="#15121d" roughness={0.95} transparent={isMR} opacity={vis.shellOpacity} />
@@ -1181,7 +1187,7 @@ function Auditorium({
                     </group>
                   ))}
                   {/* Subtle ceiling light cove accent */}
-                  <mesh position={[-side * 0.35, 8.95, depth / 2 - 1]}>
+                  <mesh position={[-side * 0.35, 6.15, depth / 2 - 1]}>
                     <boxGeometry args={[0.12, 0.06, depth]} />
                     <meshBasicMaterial color={preset.accentColor} toneMapped={false} />
                   </mesh>

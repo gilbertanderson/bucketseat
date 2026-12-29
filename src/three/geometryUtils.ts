@@ -116,12 +116,14 @@ export function buildCurvedFuselageWallGeometry(opts: {
   const bevelT = opts.bevelThickness ?? 0.022;
   const bevelS = opts.bevelSize ?? 0.016;
 
-  // Shape coordinates: u along Z (0..length), v along Y (yBottom..yTop)
+  // Shape coordinates: u along Z (0..length), v along Y (yBottom..yTop).
+  // Subdivide top/bottom edges so Earcut triangulation stays neat and local around windows.
+  const edgeSteps = Math.max(4, Math.round(length / 0.45));
   const shape = new THREE.Shape();
   shape.moveTo(0, yBottom);
-  shape.lineTo(length, yBottom);
+  for (let i = 1; i <= edgeSteps; i++) shape.lineTo((i / edgeSteps) * length, yBottom);
   shape.lineTo(length, yTop);
-  shape.lineTo(0, yTop);
+  for (let i = edgeSteps - 1; i >= 0; i--) shape.lineTo((i / edgeSteps) * length, yTop);
   shape.closePath();
 
   const margin = windowW * 0.5 + bevelS + 0.04;
@@ -172,6 +174,22 @@ export function buildCurvedFuselageWallGeometry(opts: {
   }
 
   geo.computeVertexNormals();
+  // Apply exact analytic barrel normals to primary ±X wall-skin vertices so diagonal Earcut edges never crease
+  const nor = geo.getAttribute('normal');
+  const tmpN = new THREE.Vector3();
+  for (let i = 0; i < nor.count; i++) {
+    const nx = nor.getX(i);
+    if (Math.abs(nx) > 0.72) {
+      const py = pos.getY(i);
+      const t = (py - midY) / halfH;
+      const ddxDy = (-side * curveBulge * (2 * t + (t > 0 ? 1.35 * t * t : 0))) / halfH;
+      const nxSign = Math.sign(nx);
+      tmpN.set(nxSign, -nxSign * ddxDy, 0).normalize();
+      nor.setXYZ(i, tmpN.x, tmpN.y, 0);
+    }
+  }
+  nor.needsUpdate = true;
+
   const out = geo.index ? geo.toNonIndexed() : geo;
   if (out !== geo) geo.dispose();
   out.computeBoundingSphere();
@@ -472,4 +490,320 @@ export function buildOpenLatticeTrussGeometry(
   }
 
   return safeMergeGeometries(parts, 'open-lattice-truss');
+}
+
+export interface Boeing737CutawayGeometries {
+  fuselageBelly: THREE.BufferGeometry;
+  noseCone: THREE.BufferGeometry;
+  cockpitGlass: THREE.BufferGeometry;
+  tailCone: THREE.BufferGeometry;
+  verticalFin: THREE.BufferGeometry;
+  horizontalStab: THREE.BufferGeometry;
+  apuNozzle: THREE.BufferGeometry;
+  cutawayRim: THREE.BufferGeometry;
+}
+
+/**
+ * Sculpted Boeing 737 cutaway exterior silhouette geometries (nose along -Z, tail along +Z):
+ * - Open-top lower fuselage U-shell with subtle wing-to-body belly fairing
+ * - Slightly drooped ogive radome nose cone with classic Boeing 737 stepped cockpit brow
+ * - 6-pane wraparound flight-deck windshield glass band (with painted fuselage pillars between panes)
+ * - Signature high-spine, dramatically upswept rear tailcone + tapered APU exhaust cone
+ * - Swept vertical stabilizer with forward triangular dorsal fin fillet
+ * - Twin swept airfoil horizontal stabilizers + satin aluminum cutaway rim frames
+ */
+export function buildBoeing737CutawayGeometries(opts: {
+  halfW: number;
+  frontZ: number;
+  backZ: number;
+  wingStartZ: number;
+  wingEndZ: number;
+  cutawayTopY: number;
+}): Boeing737CutawayGeometries {
+  const { halfW, frontZ, backZ, wingStartZ, wingEndZ, cutawayTopY } = opts;
+  const cy = 0.78;
+  const rx = halfW + 0.05;
+  const ry = rx * 1.06;
+
+  // 1. Open-top lower fuselage belly shell stopped just below the oval window sills (y ~ 0.895)
+  // so all punched cabin windows remain visible on the exterior cutaway silhouette.
+  const bellyTopY = Math.min(cutawayTopY, 0.86);
+  const bellyEdgeRatio = Math.max(-0.85, Math.min(0.85, (cy - bellyTopY) / ry));
+  const bellyThetaStart = Math.asin(bellyEdgeRatio);
+  const bellyThetaEnd = Math.PI - bellyThetaStart;
+  // Rim arch still hugs the full cutawayTopY so satin-aluminum trim rails align with upper sidewalls.
+  const edgeRatio = Math.max(-0.85, Math.min(0.85, (cy - cutawayTopY) / ry));
+  const thetaStart = Math.asin(edgeRatio); // negative when cutawayTopY > cy
+  const thetaEnd = Math.PI - thetaStart;
+  const bellyZStations = 14;
+  const bellyArcSegs = 18;
+  const bellyPos: number[] = [];
+  const bellyUv: number[] = [];
+  const bellyIdx: number[] = [];
+  const z0 = frontZ - 0.05;
+  const z1 = backZ + 0.05;
+
+  for (let s = 0; s <= bellyZStations; s++) {
+    const t = s / bellyZStations;
+    const z = z0 + (z1 - z0) * t;
+    // Smooth wing-to-body belly fairing bulge beneath wing box
+    const wfStart = wingStartZ - 0.75;
+    const wfEnd = wingEndZ + 1.0;
+    let fairing = 0;
+    if (z > wfStart && z < wfEnd) {
+      const u = (z - wfStart) / Math.max(0.1, wfEnd - wfStart);
+      fairing = Math.sin(u * Math.PI) * 0.14 * ry;
+    }
+    for (let j = 0; j <= bellyArcSegs; j++) {
+      const jt = j / bellyArcSegs;
+      const th = bellyThetaStart + (bellyThetaEnd - bellyThetaStart) * jt;
+      const bellyFactor = Math.max(0, Math.sin(th));
+      const x = Math.cos(th) * rx;
+      const y = cy - Math.sin(th) * ry - bellyFactor * bellyFactor * fairing;
+      bellyPos.push(x, y, z);
+      bellyUv.push(jt * 2, t * 4);
+    }
+  }
+  const bStride = bellyArcSegs + 1;
+  for (let s = 0; s < bellyZStations; s++) {
+    const a0 = s * bStride;
+    const b0 = (s + 1) * bStride;
+    for (let j = 0; j < bellyArcSegs; j++) {
+      bellyIdx.push(a0 + j, b0 + j, a0 + j + 1);
+      bellyIdx.push(a0 + j + 1, b0 + j, b0 + j + 1);
+    }
+  }
+  const bellyRaw = new THREE.BufferGeometry();
+  bellyRaw.setAttribute('position', new THREE.Float32BufferAttribute(bellyPos, 3));
+  bellyRaw.setAttribute('uv', new THREE.Float32BufferAttribute(bellyUv, 2));
+  bellyRaw.setIndex(bellyIdx);
+  bellyRaw.computeVertexNormals();
+  const fuselageBelly = bellyRaw.toNonIndexed();
+  bellyRaw.dispose();
+  fuselageBelly.computeBoundingSphere();
+
+  // Helper returning exact Boeing 737 nose surface point at axial fraction t in [0..1] and azimuth theta in [0..2PI]
+  const noseLen = Math.max(3.6, rx * 2.55);
+  const sampleNose = (t: number, th: number, normalOffset = 0): [number, number, number] => {
+    const rScale = Math.max(0.015, Math.pow(Math.max(0, 1 - t), 0.56));
+    const localCy = cy - 0.34 * ry * Math.pow(t, 1.32);
+    // Iconic stepped Boeing 737 cockpit brow pinch across the upper crown
+    const browFactor =
+      Math.sin(Math.max(0, Math.min(1, (t - 0.14) / 0.42)) * Math.PI) *
+      Math.pow(Math.max(0, Math.sin(th)), 1.6);
+    const rxT = rx * rScale + normalOffset;
+    const ryT = ry * rScale * (1 - 0.16 * browFactor) + normalOffset;
+    return [Math.cos(th) * rxT, localCy + Math.sin(th) * ryT, frontZ - t * noseLen];
+  };
+
+  // 2. Nose cone loft (-Z forward from frontZ)
+  const noseStations = 12;
+  const noseSegs = 20;
+  const nosePos: number[] = [];
+  const noseUv: number[] = [];
+  const noseIdx: number[] = [];
+  for (let s = 0; s <= noseStations; s++) {
+    const t = s / noseStations;
+    for (let j = 0; j <= noseSegs; j++) {
+      const th = (j / noseSegs) * Math.PI * 2;
+      const [px, py, pz] = sampleNose(t, th);
+      nosePos.push(px, py, pz);
+      noseUv.push(j / noseSegs, t);
+    }
+  }
+  const nStride = noseSegs + 1;
+  for (let s = 0; s < noseStations; s++) {
+    const a0 = s * nStride;
+    const b0 = (s + 1) * nStride;
+    for (let j = 0; j < noseSegs; j++) {
+      noseIdx.push(a0 + j, b0 + j, a0 + j + 1);
+      noseIdx.push(a0 + j + 1, b0 + j, b0 + j + 1);
+    }
+  }
+  // Radome tip cap facing -Z
+  const tipCenterIdx = nosePos.length / 3;
+  nosePos.push(0, cy - 0.34 * ry, frontZ - noseLen - 0.04);
+  noseUv.push(0.5, 1);
+  const lastNoseRing = noseStations * nStride;
+  for (let j = 0; j < noseSegs; j++) {
+    noseIdx.push(tipCenterIdx, lastNoseRing + j + 1, lastNoseRing + j);
+  }
+  const noseRaw = new THREE.BufferGeometry();
+  noseRaw.setAttribute('position', new THREE.Float32BufferAttribute(nosePos, 3));
+  noseRaw.setAttribute('uv', new THREE.Float32BufferAttribute(noseUv, 2));
+  noseRaw.setIndex(noseIdx);
+  noseRaw.computeVertexNormals();
+  const noseCone = noseRaw.toNonIndexed();
+  noseRaw.dispose();
+  noseCone.computeBoundingSphere();
+
+  // 3. 6-pane Boeing 737 wraparound flight-deck windshield glass hugging the cockpit brow
+  const glassParts: THREE.BufferGeometry[] = [];
+  const paneCount = 6;
+  const spanMin = Math.PI * 0.5 - 1.12;
+  const spanMax = Math.PI * 0.5 + 1.12;
+  const paneGap = 0.036;
+  const paneWidth = (spanMax - spanMin - paneGap * (paneCount - 1)) / paneCount;
+  for (let p = 0; p < paneCount; p++) {
+    const a0 = spanMin + p * (paneWidth + paneGap);
+    const a1 = a0 + paneWidth;
+    // Slight upsweep on outer side eyebrow panes for unmistakable 737 nose character
+    const outer = Math.abs(p - 2.5) > 1.5 ? 0.02 : 0;
+    const t0 = 0.25 + outer * 0.4;
+    const t1 = 0.45 - outer * 0.5;
+    const p00 = sampleNose(t0, a0, 0.028);
+    const p01 = sampleNose(t0, a1, 0.028);
+    const p10 = sampleNose(t1, a0, 0.028);
+    const p11 = sampleNose(t1, a1, 0.028);
+    const pg = new THREE.BufferGeometry();
+    pg.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(
+        [
+          ...p00, ...p10, ...p01,
+          ...p01, ...p10, ...p11,
+        ],
+        3,
+      ),
+    );
+    pg.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 1, 1], 2));
+    pg.computeVertexNormals();
+    glassParts.push(pg);
+  }
+  const cockpitGlass = safeMergeGeometries(glassParts, 'b737-cockpit-glass');
+
+  // 4. Upswept high-spine Boeing 737 rear tailcone (+Z aft from backZ)
+  const tailLen = Math.max(4.4, rx * 3.1);
+  const tailStations = 12;
+  const tailSegs = 20;
+  const tailPos: number[] = [];
+  const tailUv: number[] = [];
+  const tailIdx: number[] = [];
+  const tailTopY = (t: number) => cy + ry * (1 - 0.14 * t);
+  const tailBotY = (t: number) => cy - ry * (1 - 1.56 * Math.pow(t, 1.15));
+  for (let s = 0; s <= tailStations; s++) {
+    const t = s / tailStations;
+    const top = tailTopY(t);
+    const bot = tailBotY(t);
+    const midY = (top + bot) * 0.5;
+    const ryT = Math.max(0.11, (top - bot) * 0.5);
+    const rxT = Math.max(0.09, rx * (1 - 0.86 * Math.pow(t, 1.1)));
+    const pz = backZ + t * tailLen;
+    for (let j = 0; j <= tailSegs; j++) {
+      const th = (j / tailSegs) * Math.PI * 2;
+      tailPos.push(Math.cos(th) * rxT, midY + Math.sin(th) * ryT, pz);
+      tailUv.push(j / tailSegs, t);
+    }
+  }
+  const tStride = tailSegs + 1;
+  for (let s = 0; s < tailStations; s++) {
+    const a0 = s * tStride;
+    const b0 = (s + 1) * tStride;
+    for (let j = 0; j < tailSegs; j++) {
+      tailIdx.push(a0 + j, a0 + j + 1, b0 + j);
+      tailIdx.push(a0 + j + 1, b0 + j + 1, b0 + j);
+    }
+  }
+  // Cap aft tail tip
+  const tailTipY = (tailTopY(1) + tailBotY(1)) * 0.5;
+  const tailCapIdx = tailPos.length / 3;
+  tailPos.push(0, tailTipY, backZ + tailLen + 0.04);
+  tailUv.push(0.5, 1);
+  const lastTailRing = tailStations * tStride;
+  for (let j = 0; j < tailSegs; j++) {
+    tailIdx.push(tailCapIdx, lastTailRing + j, lastTailRing + j + 1);
+  }
+  const tailRaw = new THREE.BufferGeometry();
+  tailRaw.setAttribute('position', new THREE.Float32BufferAttribute(tailPos, 3));
+  tailRaw.setAttribute('uv', new THREE.Float32BufferAttribute(tailUv, 2));
+  tailRaw.setIndex(tailIdx);
+  tailRaw.computeVertexNormals();
+  const tailCone = tailRaw.toNonIndexed();
+  tailRaw.dispose();
+  tailCone.computeBoundingSphere();
+
+  // 5. Brushed-titanium APU exhaust nozzle cone at tail tip
+  const apuRaw = new THREE.CylinderGeometry(0.11, 0.17, 0.34, 12);
+  apuRaw.rotateX(Math.PI / 2);
+  apuRaw.translate(0, tailTipY, backZ + tailLen + 0.12);
+  apuRaw.computeVertexNormals();
+  const apuNozzle = apuRaw.toNonIndexed();
+  apuRaw.dispose();
+  apuNozzle.computeBoundingSphere();
+
+  // 6. Iconic swept vertical stabilizer with signature forward triangular dorsal fin fillet
+  const finTopY = cy + ry + Math.max(3.0, rx * 2.1);
+  const finShape = new THREE.Shape();
+  finShape.moveTo(-0.42, tailTopY(0) - 0.18);
+  finShape.lineTo(tailLen * 0.38, cy + ry * 1.32);
+  finShape.lineTo(tailLen * 0.92, finTopY);
+  finShape.lineTo(tailLen * 0.92 + 1.15, finTopY - 0.16);
+  finShape.lineTo(tailLen * 0.96, tailTopY(1) - 0.1);
+  finShape.closePath();
+
+  const finRaw = new THREE.ExtrudeGeometry(finShape, {
+    depth: 0.16,
+    bevelEnabled: true,
+    bevelThickness: 0.035,
+    bevelSize: 0.03,
+    bevelSegments: 2,
+    curveSegments: 2,
+  });
+  finRaw.translate(0, 0, -0.08);
+  finRaw.rotateY(-Math.PI / 2);
+  finRaw.translate(0, 0, backZ);
+  finRaw.computeVertexNormals();
+  const verticalFin = finRaw.index ? finRaw.toNonIndexed() : finRaw;
+  if (verticalFin !== finRaw) finRaw.dispose();
+  verticalFin.computeBoundingSphere();
+
+  // 7. Twin swept airfoil horizontal tailplanes
+  const stabParts: THREE.BufferGeometry[] = [];
+  for (const side of [-1, 1] as const) {
+    const stab = buildSweptAirfoilWingGeometry({
+      span: Math.max(3.1, rx * 2.15),
+      rootChord: Math.max(1.55, rx * 1.08),
+      tipChord: Math.max(0.55, rx * 0.38),
+      sweepBack: 1.25,
+      dihedralY: 0.28,
+      rootThick: 0.065,
+      tipThick: 0.025,
+      side,
+      stations: 5,
+    });
+    stab.translate(side * rx * 0.24, cy + ry * 0.56, backZ + tailLen * 0.68);
+    stabParts.push(stab);
+  }
+  const horizontalStab = safeMergeGeometries(stabParts, 'b737-horizontal-stab');
+
+  // 8. Satin-aluminum cutaway rim rails & curved end pressure-arch trim frames
+  const rimParts: THREE.BufferGeometry[] = [];
+  const cabinLen = backZ - frontZ + 0.12;
+  const midZ = (frontZ + backZ) * 0.5;
+  for (const side of [-1, 1] as const) {
+    const rail = new THREE.BoxGeometry(0.11, 0.055, cabinLen);
+    rail.translate(side * (halfW - 0.04), cutawayTopY + 0.015, midZ);
+    rimParts.push(rail);
+  }
+  for (const rz of [frontZ, backZ]) {
+    const curvePts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 14; i++) {
+      const th = thetaStart + (thetaEnd - thetaStart) * (i / 14);
+      curvePts.push(new THREE.Vector3(Math.cos(th) * (rx - 0.01), cy - Math.sin(th) * (ry - 0.01), rz));
+    }
+    const archCurve = new THREE.CatmullRomCurve3(curvePts);
+    rimParts.push(new THREE.TubeGeometry(archCurve, 14, 0.036, 6, false));
+  }
+  const cutawayRim = safeMergeGeometries(rimParts, 'b737-cutaway-rim');
+
+  return {
+    fuselageBelly,
+    noseCone,
+    cockpitGlass,
+    tailCone,
+    verticalFin,
+    horizontalStab,
+    apuNozzle,
+    cutawayRim,
+  };
 }
