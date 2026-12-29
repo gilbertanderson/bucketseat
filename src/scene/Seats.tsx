@@ -5,6 +5,7 @@ import { VENUE } from '../data/venue';
 import { useStore } from '../store';
 import { SEAT_COLORS } from './palette';
 import { seatGeometry } from './hallGeometry';
+import { usePbrTextures } from '../three/pbrAssets';
 import { prefersDeviceMotionLook, requestSeatMotionPermission, seatLookGesture } from './seatLook';
 
 const tmp = new Object3D();
@@ -13,13 +14,29 @@ const col = new Color();
 export function Seats({ interactive = true, dragGuard }: { interactive?: boolean; dragGuard?: { current: boolean } }) {
   const ref = useRef<InstancedMesh>(null);
   const geometry = useMemo(() => seatGeometry(), []);
-  const material = useMemo(() => new MeshStandardMaterial({ roughness: 0.65, metalness: 0, emissive: '#ffffff', emissiveIntensity: 0.0 }), []);
+  const material = useMemo(() => new MeshStandardMaterial({ roughness: 0.44, metalness: 0.14, emissive: '#ffffff', emissiveIntensity: 0.0 }), []);
+  const pbr = usePbrTextures();
   const sold = useStore((s) => s.sold);
   const owned = useStore((s) => s.owned);
   const picked = useStore((s) => s.picked);
   const hover = useStore((s) => s.hover);
   const hold = useStore((s) => s.hold);
   const compare = useStore((s) => s.compare);
+
+  useEffect(() => {
+    if (!pbr?.leatherNor) return;
+    material.normalMap = pbr.leatherNor;
+    material.normalScale.set(0.28, 0.28);
+    material.needsUpdate = true;
+  }, [material, pbr?.leatherNor]);
+
+  useEffect(
+    () => () => {
+      geometry.dispose();
+      material.dispose();
+    },
+    [geometry, material],
+  );
 
   useEffect(() => {
     const mesh = ref.current;
