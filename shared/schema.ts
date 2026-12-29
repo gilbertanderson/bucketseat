@@ -4,7 +4,7 @@
  * seat map must carry a SourceRef.
  */
 
-export type Category = 'movie' | 'concert' | 'live_theater' | 'flight' | 'train';
+export type Category = 'movie' | 'concert' | 'live_theater' | 'sports' | 'flight' | 'train';
 export type VenueTemplate = 'cinema' | 'hall' | 'arena' | 'stadium' | 'aircraft' | 'train';
 
 export type ProviderId =

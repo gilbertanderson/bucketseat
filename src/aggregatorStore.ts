@@ -106,9 +106,9 @@ function findActiveOffer(response: SearchResponse, occId: string | null, offerId
 }
 
 export const useAggregatorStore = create<AggregatorState>((set, get) => ({
-  // Light editorial default matching gilbertanderson.com; user can toggle dark anytime.
-  themeMode: 'light',
-  surfaceStyle: detectInitialSurface(),
+  // BucketSeat v2 default: dark Horizon OS spatial glass across 2D & 3D (light toggle remains available).
+  themeMode: 'dark',
+  surfaceStyle: 'hud',
   query: DEFAULT_QUERY,
   viewMode: 'by_show',
   sortBy: 'best_seats',
@@ -356,6 +356,7 @@ export function filterAndSortOccurrences(
 export function formatCategory(cat: Category): string {
   if (cat === 'movie') return 'Movies';
   if (cat === 'concert') return 'Concerts';
+  if (cat === 'sports') return 'Sports';
   if (cat === 'flight') return 'Flights';
   if (cat === 'train') return 'Trains';
   return 'Live Theater';

@@ -48,6 +48,7 @@ const CATEGORIES: Array<{ value: 'all' | Category; label: string }> = [
   { value: 'movie', label: 'Movies' },
   { value: 'concert', label: 'Concerts' },
   { value: 'live_theater', label: 'Theater' },
+  { value: 'sports', label: 'Sports' },
   { value: 'flight', label: 'Flights' },
   { value: 'train', label: 'Trains' },
 ];
@@ -403,10 +404,10 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
             <TextField
               size="small"
               fullWidth
-              placeholder="Search movies, concerts, flights, or trains…"
+              placeholder="Search movies, concerts, sports, flights, or trains…"
               value={query.query}
               onChange={(e) => updateQuery({ query: e.target.value })}
-              slotProps={{ htmlInput: { 'aria-label': 'Search movies, concerts, flights, or trains' } }}
+              slotProps={{ htmlInput: { 'aria-label': 'Search movies, concerts, sports, flights, or trains' } }}
               sx={{ gridColumn: { xs: '1 / -1', sm: 'auto' }, minWidth: 0 }}
             />
             <TextField

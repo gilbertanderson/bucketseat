@@ -36,7 +36,7 @@ interface Props {
  * gyroscope plus a little device-motion sway on phones and tablets.
  */
 export function SeatLookRig({ eye, target, resetKey, reducedMotion = false }: Props) {
-  const { camera, gl } = useThree();
+  const { camera, gl, invalidate } = useThree();
   const look = useRef({ yaw: 0, pitch: 0 });
   const drag = useRef<{ x: number; y: number; yaw: number; pitch: number; moved: boolean } | null>(null);
   const keys = useRef({ left: false, right: false, up: false, down: false });
@@ -60,7 +60,8 @@ export function SeatLookRig({ eye, target, resetKey, reducedMotion = false }: Pr
     gyroBase.current = null;
     motion.current = { x: 0, y: 0, z: 0 };
     seated.current = false;
-  }, [resetKey, eye[0], eye[1], eye[2], target[0], target[1], target[2], lookTarget]);
+    invalidate();
+  }, [resetKey, eye[0], eye[1], eye[2], target[0], target[1], target[2], lookTarget, invalidate]);
 
   useEffect(() => {
     const el = gl.domElement;
@@ -109,6 +110,7 @@ export function SeatLookRig({ eye, target, resetKey, reducedMotion = false }: Pr
       }
       if (!d.moved) return;
       look.current = applyLookDrag(d.yaw, d.pitch, dx, dy);
+      invalidate();
     };
     const onPointerUp = (e: PointerEvent) => {
       drag.current = null;
@@ -129,6 +131,7 @@ export function SeatLookRig({ eye, target, resetKey, reducedMotion = false }: Pr
       else if (e.key === 'ArrowDown') keys.current.down = true;
       else return;
       e.preventDefault();
+      invalidate();
     };
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.key === 'ArrowLeft') keys.current.left = false;
@@ -142,6 +145,7 @@ export function SeatLookRig({ eye, target, resetKey, reducedMotion = false }: Pr
       deviceOrientationQuaternion(e.alpha, e.beta, e.gamma, screenOrientationAngle(), gyroNow.current);
       if (!gyroBase.current) gyroBase.current = gyroNow.current.clone();
       gyroOn.current = true;
+      invalidate();
     };
     const onMotion = (e: DeviceMotionEvent) => {
       if (reducedMotion) return;
@@ -181,7 +185,7 @@ export function SeatLookRig({ eye, target, resetKey, reducedMotion = false }: Pr
       host.dataset.gyroLook = 'false';
       delete (canvas as HTMLCanvasElement & { __publishSeatLook?: () => void }).__publishSeatLook;
     };
-  }, [camera, gl, reducedMotion]);
+  }, [camera, gl, reducedMotion, invalidate]);
 
   useFrame((_, delta) => {
     goal.set(eye[0], eye[1], eye[2]);

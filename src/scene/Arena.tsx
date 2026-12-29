@@ -300,6 +300,83 @@ function makeNetTexture(): CanvasTexture | null {
   return t;
 }
 
+/** Crisp 512×288 NBA Jumbotron scoreboard displayed when live FeedCameras are not attached (zero extra FBO pass). */
+function makeJumbotronScoreTexture(): CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 288;
+  const g = c.getContext('2d');
+  if (!g) return null;
+
+  const bg = g.createLinearGradient(0, 0, 0, 288);
+  bg.addColorStop(0, '#090d1a');
+  bg.addColorStop(0.5, '#12182b');
+  bg.addColorStop(1, '#080b14');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, 512, 288);
+
+  // Subtle gold perimeter frame & top header bar
+  g.fillStyle = '#1b2238';
+  g.fillRect(0, 0, 512, 46);
+  g.fillStyle = '#ffd278';
+  g.fillRect(0, 46, 512, 3);
+  g.fillStyle = '#ffd278';
+  g.fillRect(0, 276, 512, 12);
+
+  g.fillStyle = '#f8fafc';
+  g.font = '700 18px Inter, system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('FROST BANK CENTER · CAPROCK ARENA', 256, 24);
+
+  // Team score panels
+  g.fillStyle = 'rgba(200, 32, 47, 0.28)';
+  g.fillRect(28, 76, 178, 126);
+  g.strokeStyle = 'rgba(248, 113, 113, 0.55)';
+  g.lineWidth = 2;
+  g.strokeRect(28, 76, 178, 126);
+
+  g.fillStyle = 'rgba(148, 163, 184, 0.2)';
+  g.fillRect(306, 76, 178, 126);
+  g.strokeStyle = 'rgba(226, 232, 240, 0.55)';
+  g.strokeRect(306, 76, 178, 126);
+
+  g.fillStyle = '#fca5a5';
+  g.font = '800 22px Inter, system-ui, sans-serif';
+  g.fillText('ATL', 117, 106);
+  g.fillStyle = '#ffffff';
+  g.font = '800 64px ui-monospace, SFMono-Regular, monospace';
+  g.fillText('94', 117, 162);
+
+  g.fillStyle = '#e2e8f0';
+  g.font = '800 22px Inter, system-ui, sans-serif';
+  g.fillText('SAS', 395, 106);
+  g.fillStyle = '#ffffff';
+  g.font = '800 64px ui-monospace, SFMono-Regular, monospace';
+  g.fillText('98', 395, 162);
+
+  // Center game clock & shot clock
+  g.fillStyle = '#fbbf24';
+  g.font = '800 26px ui-monospace, SFMono-Regular, monospace';
+  g.fillText('Q4', 256, 108);
+  g.fillStyle = '#fff3cf';
+  g.font = '800 32px ui-monospace, SFMono-Regular, monospace';
+  g.fillText('2:14', 256, 146);
+  g.fillStyle = '#ff3b4a';
+  g.font = '800 20px ui-monospace, SFMono-Regular, monospace';
+  g.fillText('SC 14', 256, 184);
+
+  g.fillStyle = 'rgba(226, 232, 240, 0.85)';
+  g.font = '600 16px Inter, system-ui, sans-serif';
+  g.fillText('LIVE BOWL PREVIEW · BUCKETSEAT 3D', 256, 242);
+
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
 interface PortalPose {
   x: number;
   y: number;
@@ -418,6 +495,7 @@ export function Arena({ feedSource = false, interactive = true, dragGuard, mini 
   const backboardTex = useMemo(() => makeBackboardTexture(), []);
   const shotClockTex = useMemo(() => makeShotClockTexture(), []);
   const netTex = useMemo(() => makeNetTexture(), []);
+  const jumboTex = useMemo(() => (feedSource ? null : makeJumbotronScoreTexture()), [feedSource]);
 
   useEffect(
     () => () => {
@@ -427,8 +505,9 @@ export function Arena({ feedSource = false, interactive = true, dragGuard, mini 
       backboardTex?.dispose();
       shotClockTex?.dispose();
       netTex?.dispose();
+      jumboTex?.dispose();
     },
-    [court, ribbonTex, vomitoryGlowTex, backboardTex, shotClockTex, netTex],
+    [court, ribbonTex, vomitoryGlowTex, backboardTex, shotClockTex, netTex, jumboTex],
   );
 
   useFrame((_, dt) => {
@@ -680,10 +759,28 @@ export function Arena({ feedSource = false, interactive = true, dragGuard, mini 
             </mesh>
           )),
         )}
-        <Screen w={sb.halfX * 2 - 0.4} h={sb.y1 - sb.y0 - 0.5} position={[0, 0, sb.halfZ + 0.04]} />
-        <Screen w={sb.halfX * 2 - 0.4} h={sb.y1 - sb.y0 - 0.5} position={[0, 0, -sb.halfZ - 0.04]} rotation-y={Math.PI} />
-        <Screen w={sb.halfZ * 2 - 0.4} h={sb.y1 - sb.y0 - 0.5} position={[sb.halfX + 0.04, 0, 0]} rotation-y={Math.PI / 2} />
-        <Screen w={sb.halfZ * 2 - 0.4} h={sb.y1 - sb.y0 - 0.5} position={[-sb.halfX - 0.04, 0, 0]} rotation-y={-Math.PI / 2} />
+        {feedSource ? (
+          <>
+            <Screen w={sb.halfX * 2 - 0.4} h={sb.y1 - sb.y0 - 0.5} position={[0, 0, sb.halfZ + 0.04]} />
+            <Screen w={sb.halfX * 2 - 0.4} h={sb.y1 - sb.y0 - 0.5} position={[0, 0, -sb.halfZ - 0.04]} rotation-y={Math.PI} />
+            <Screen w={sb.halfZ * 2 - 0.4} h={sb.y1 - sb.y0 - 0.5} position={[sb.halfX + 0.04, 0, 0]} rotation-y={Math.PI / 2} />
+            <Screen w={sb.halfZ * 2 - 0.4} h={sb.y1 - sb.y0 - 0.5} position={[-sb.halfX - 0.04, 0, 0]} rotation-y={-Math.PI / 2} />
+          </>
+        ) : (
+          <>
+            {([
+              [0, 0, sb.halfZ + 0.04, 0, sb.halfX * 2 - 0.4],
+              [0, 0, -sb.halfZ - 0.04, Math.PI, sb.halfX * 2 - 0.4],
+              [sb.halfX + 0.04, 0, 0, Math.PI / 2, sb.halfZ * 2 - 0.4],
+              [-sb.halfX - 0.04, 0, 0, -Math.PI / 2, sb.halfZ * 2 - 0.4],
+            ] as Array<[number, number, number, number, number]>).map(([x, y, z, ry, w], i) => (
+              <mesh key={`jb-${i}`} position={[x, y, z]} rotation-y={ry}>
+                <planeGeometry args={[w, sb.y1 - sb.y0 - 0.5]} />
+                <meshBasicMaterial map={jumboTex ?? undefined} color={jumboTex ? '#ffffff' : '#1b2238'} toneMapped={false} />
+              </mesh>
+            ))}
+          </>
+        )}
       </group>
 
       {/* 4 suspended J-curve banana PA line-array hangs aimed outward toward the seating bowls */}

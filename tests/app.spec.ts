@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD & WebXR VR/MR', () => {
-  test('desktop default opens in 2D Light Editorial Finder with zero initial WebGL, supports Map + persistent Watchlist', async ({
+  test('desktop default opens in 2D Dark Horizon OS HUD Finder with zero initial WebGL, supports Map + persistent Watchlist', async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -9,11 +9,12 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
 
     await page.goto('/bucketseat/');
     await expect(page.getByTestId('finder-view')).toBeVisible();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-    await expect(page.locator('html')).toHaveAttribute('data-surface', 'editorial');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.locator('html')).toHaveAttribute('data-surface', 'hud');
     // Zero 3D canvas mounted on initial 2D landing
     await expect(page.locator('canvas')).toHaveCount(0);
     await expect(page.getByRole('tab', { name: 'All' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Sports' })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Flights' })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Trains' })).toBeVisible();
     await expect(page.locator('[aria-label="Availability by day"]')).toBeHidden();
@@ -31,12 +32,12 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     await expect(firstPin).toBeVisible();
     await firstPin.click();
 
-    // Return to List view and toggle HUD translucent surface
+    // Return to List view and toggle editorial / HUD translucent surface
     await page.getByTestId('view-list').click();
     await page.getByTestId('toggle-surface').click();
-    await expect(page.locator('html')).toHaveAttribute('data-surface', 'hud');
-    await page.getByTestId('toggle-surface').click();
     await expect(page.locator('html')).toHaveAttribute('data-surface', 'editorial');
+    await page.getByTestId('toggle-surface').click();
+    await expect(page.locator('html')).toHaveAttribute('data-surface', 'hud');
 
     // Pin Khruangbin to Watchlist, open Watchlist drawer, and confirm persistence across reload
     await page.getByRole('button', { name: /^Watch$/ }).first().click();
@@ -48,12 +49,14 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     await page.reload();
     await expect(page.getByTestId('open-watchlist')).toContainText('1');
     await page.getByTestId('toggle-theme').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.getByTestId('toggle-theme').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await expect
       .poll(() =>
-        page.getByTestId('finder-view').evaluate((element) => getComputedStyle(element).backgroundColor),
+        page.evaluate(() => getComputedStyle(document.body).backgroundImage),
       )
-      .toBe('rgb(18, 18, 20)');
+      .toContain('rgb(18, 18, 20)');
     expect(errors).toEqual([]);
   });
 
@@ -63,7 +66,7 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
 
     const postalCode = page.getByRole('textbox', { name: 'Postal code' });
     const seats = page.getByRole('combobox', { name: 'Seats' });
-    const search = page.getByRole('textbox', { name: 'Search movies, concerts, flights, or trains' });
+    const search = page.getByRole('textbox', { name: 'Search movies, concerts, sports, flights, or trains' });
     const filters = page.getByTestId('toggle-filters');
     await expect(postalCode).toBeVisible();
     await expect(seats).toBeVisible();
@@ -448,6 +451,42 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     await studio.getByTestId('toggle-crowd').click();
     await expect(viewer).toHaveAttribute('data-crowd-mode', 'tall_ahead');
     await expect(studio.getByTestId('crowd-obstruction-pill')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('Sports: 2D octagonal arena map -> Section 207 inline 3D drawer & Row scrubber -> fullscreen 3D with 2D mini-map switcher', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+
+    await page.goto('/bucketseat/');
+    await page.getByRole('tab', { name: 'Sports' }).click();
+    await expect(page.getByRole('heading', { name: 'Atlanta Hawks at San Antonio Spurs' })).toBeVisible();
+
+    await page.getByTestId('pick-section-spurs-hawks-arena').click();
+    await expect(page.getByTestId('sports-bowl-picker')).toBeVisible();
+    // Zero WebGL canvas mounted until user taps a section
+    await expect(page.locator('canvas')).toHaveCount(0);
+
+    await page.getByTestId('bowl-section-207').click();
+    await expect(page.getByTestId('sports-inline-3d-drawer')).toBeVisible();
+    await expect(page.getByTestId('sports-row-scrubber')).toBeVisible();
+    await expect(page.locator('canvas')).toHaveCount(1);
+
+    await page.getByTestId('sports-row-4').click();
+    await page.getByTestId('sports-expand-3d').click();
+    await expect(page.getByTestId('sports-fullscreen-3d')).toBeVisible();
+    await expect(page.getByTestId('sports-fullscreen-title')).toContainText('Section 207');
+    await expect(page.getByTestId('sports-thumb-switcher')).toBeVisible();
+
+    await page.getByTestId('thumb-2d-minimap').click();
+    await expect(page.getByTestId('sports-minimap-drawer')).toBeVisible();
+    await page.getByTestId('sports-minimap-drawer').getByTestId('bowl-section-105').click();
+    await expect(page.getByTestId('sports-fullscreen-title')).toContainText('Section 105');
+
+    await page.getByTestId('sports-fullscreen-close').click();
+    await expect(page.getByTestId('sports-fullscreen-3d')).toBeHidden();
     expect(errors).toEqual([]);
   });
 });

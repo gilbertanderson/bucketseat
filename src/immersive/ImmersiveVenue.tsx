@@ -39,6 +39,7 @@ function useImmersiveXRSupport(): { vr: boolean; mr: boolean } {
 export default function ImmersiveVenue({ onClose }: { onClose: () => void }) {
   const xr = useImmersiveXRSupport();
   const quality = useStore((s) => s.quality);
+  const reducedMotion = useStore((s) => s.reducedMotion);
   const hidden = useStore((s) => s.uiHidden);
   const external = useStore((s) => s.external);
   const [error, setError] = useState<string | null>(null);
@@ -91,7 +92,7 @@ export default function ImmersiveVenue({ onClose }: { onClose: () => void }) {
     >
       <div id="stage" data-camera-host="">
         <Canvas
-          dpr={quality === 'high' ? [1, 2] : 1}
+          dpr={reducedMotion ? 1 : quality === 'high' ? [1, 2] : 1}
           camera={{ fov: 50, near: 0.05, far: 400, position: [0, 24, 46] }}
           gl={{ antialias: true, alpha: true }}
         >

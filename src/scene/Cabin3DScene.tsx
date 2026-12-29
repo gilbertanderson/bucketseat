@@ -1167,14 +1167,39 @@ export function TrainCabinScene({
     return new THREE.LatheGeometry(pts, 18);
   }, []);
 
+  // Sleek aerodynamic Alstom Avelia Liberty / Acela bullet nose profile extruded across coach width
+  const trainNoseGeo = useMemo(() => {
+    const s = new THREE.Shape();
+    s.moveTo(0, 0.14);
+    s.lineTo(2.45, 0.16);
+    s.quadraticCurveTo(2.72, 0.22, 2.55, 0.56);
+    s.quadraticCurveTo(1.75, 1.18, 0.72, 1.66);
+    s.lineTo(0, 1.76);
+    s.closePath();
+    const g = new THREE.ExtrudeGeometry(s, {
+      depth: dims.width * 0.88,
+      bevelEnabled: true,
+      bevelThickness: 0.12,
+      bevelSize: 0.08,
+      bevelSegments: 3,
+      curveSegments: 14,
+    });
+    g.translate(0, 0, -(dims.width * 0.88) / 2);
+    // Rotate so +x shape axis runs forward along -Z (nose tip pointing -Z)
+    g.rotateY(Math.PI / 2);
+    g.computeVertexNormals();
+    return g;
+  }, [dims.width]);
+
   useEffect(
     () => () => {
       sideWalls.forEach((w) => w.geo.dispose());
       curtainGeo.dispose();
       tableTopGeo.dispose();
       lampBaseGeo.dispose();
+      trainNoseGeo.dispose();
     },
-    [sideWalls, curtainGeo, tableTopGeo, lampBaseGeo],
+    [sideWalls, curtainGeo, tableTopGeo, lampBaseGeo, trainNoseGeo],
   );
 
   const carpetDiff = useMemo(() => tileTexture(pbr?.carpetDiff, 3, Math.max(4, Math.round(dims.length * 0.75))), [pbr?.carpetDiff, dims.length]);
@@ -1382,26 +1407,32 @@ export function TrainCabinScene({
       {/* 1:20 Dollhouse MR cutaway: Acela aerodynamic bullet nose, rear fairing & twin steel rails on wooden ties */}
       {dollhouseMode && (
         <group>
-          {/* Sloped silver-navy Acela aerodynamic nose cone (-Z forward) */}
+          {/* Sleek sculpted Amtrak Acela aerodynamic wedge nose cone (-Z forward) */}
           <group position={[0, 0, dims.frontZ]}>
-            <mesh position={[0, 0.9, -0.95]} rotation={[0.26, 0, 0]} scale={[dims.width * 0.49, 0.88, 1.15]}>
-              <sphereGeometry args={[1, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55]} />
-              <meshStandardMaterial color="#d2d8e2" metalness={0.52} roughness={0.28} />
+            <mesh geometry={trainNoseGeo} castShadow receiveShadow>
+              <meshStandardMaterial color="#d2d8e2" metalness={0.54} roughness={0.26} />
             </mesh>
-            {/* Dark Amtrak Acela cab mask & wraparound windshield */}
-            <mesh position={[0, 1.38, -0.56]} rotation={[0.52, 0, 0]}>
-              <boxGeometry args={[dims.width * 0.72, 0.58, 0.46]} />
-              <meshStandardMaterial color="#0b1526" metalness={0.7} roughness={0.08} />
+            {/* Dark Amtrak Acela cab mask & flush sloped wraparound windshield */}
+            <mesh position={[0, 1.32, -0.98]} rotation={[0.56, 0, 0]}>
+              <boxGeometry args={[dims.width * 0.72, 0.56, 0.42]} />
+              <meshStandardMaterial color="#0b1526" metalness={0.72} roughness={0.08} />
             </mesh>
-            {/* Signature cobalt & crimson Acela nose skirt pinstripe */}
-            <mesh position={[0, 0.36, -0.96]}>
-              <boxGeometry args={[dims.width * 0.88, 0.14, 1.65]} />
-              <meshStandardMaterial color="#1d3b66" metalness={0.35} roughness={0.38} />
+            {/* Signature cobalt & crimson Acela nose livery stripes */}
+            <mesh position={[0, 0.34, -1.25]}>
+              <boxGeometry args={[dims.width * 0.96, 0.14, 2.25]} />
+              <meshStandardMaterial color="#1d3b66" metalness={0.35} roughness={0.36} />
             </mesh>
-            <mesh position={[0, 0.24, -1.78]}>
-              <boxGeometry args={[0.92, 0.08, 0.08]} />
-              <meshBasicMaterial color="#ffe4a3" toneMapped={false} />
+            <mesh position={[0, 0.24, -1.25]}>
+              <boxGeometry args={[dims.width * 0.97, 0.055, 2.28]} />
+              <meshStandardMaterial color="#b91c34" metalness={0.3} roughness={0.36} />
             </mesh>
+            {/* Twin warm-white LED headlight lenses */}
+            {[-0.86, 0.86].map((hx) => (
+              <mesh key={`hl-${hx}`} position={[hx, 0.42, -2.56]}>
+                <boxGeometry args={[0.38, 0.09, 0.06]} />
+                <meshBasicMaterial color="#fff3cf" toneMapped={false} />
+              </mesh>
+            ))}
           </group>
           {/* Brushed rear vestibule fairing */}
           <mesh position={[0, 0.9, dims.backZ + 0.35]}>
