@@ -1,4 +1,4 @@
-import { Canvas } from '@react-three/fiber';
+import { Canvas, useThree } from '@react-three/fiber';
 import { createXRStore, XR } from '@react-three/xr';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeftIcon, MrPassthroughIcon, VrHeadsetIcon } from '../components/HorizonIcons';
@@ -13,6 +13,21 @@ const baseAssetPath =
   typeof location !== 'undefined' ? new URL(`${import.meta.env.BASE_URL}xr-profiles/`, location.href).href : '/xr-profiles/';
 
 const xrStore = createXRStore({ frameRate: 'high', offerSession: false, baseAssetPath, emulate: false });
+
+function ImmersiveDemandInvalidator() {
+  const invalidate = useThree((s) => s.invalidate);
+  const view = useStore((s) => s.view);
+  const viewSeat = useStore((s) => s.viewSeat);
+  const eventId = useStore((s) => s.eventId);
+  const feed = useStore((s) => s.feed);
+  const uiHidden = useStore((s) => s.uiHidden);
+  useEffect(() => {
+    invalidate();
+    const t = window.setTimeout(() => invalidate(), 250);
+    return () => window.clearTimeout(t);
+  }, [invalidate, view, viewSeat, eventId, feed, uiHidden]);
+  return null;
+}
 
 function useImmersiveXRSupport(): { vr: boolean; mr: boolean } {
   const [support, setSupport] = useState({ vr: false, mr: false });
@@ -92,6 +107,7 @@ export default function ImmersiveVenue({ onClose }: { onClose: () => void }) {
     >
       <div id="stage" data-camera-host="">
         <Canvas
+          frameloop={reducedMotion ? 'demand' : 'always'}
           dpr={reducedMotion ? 1 : quality === 'high' ? [1, 2] : 1}
           camera={{ fov: 50, near: 0.05, far: 400, position: [0, 24, 46] }}
           gl={{ antialias: true, alpha: true }}
@@ -99,6 +115,7 @@ export default function ImmersiveVenue({ onClose }: { onClose: () => void }) {
           <XR store={xrStore}>
             <World />
           </XR>
+          <ImmersiveDemandInvalidator />
         </Canvas>
       </div>
 
