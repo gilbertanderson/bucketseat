@@ -1413,8 +1413,8 @@ export function TrainCabinScene({
               <meshStandardMaterial color="#d2d8e2" metalness={0.54} roughness={0.26} />
             </mesh>
             {/* Dark Amtrak Acela cab mask & flush sloped wraparound windshield */}
-            <mesh position={[0, 1.32, -0.98]} rotation={[0.56, 0, 0]}>
-              <boxGeometry args={[dims.width * 0.72, 0.56, 0.42]} />
+            <mesh position={[0, 1.38, -1.44]} rotation={[1.04, 0, 0]}>
+              <boxGeometry args={[dims.width * 0.76, 0.78, 0.1]} />
               <meshStandardMaterial color="#0b1526" metalness={0.72} roughness={0.08} />
             </mesh>
             {/* Signature cobalt & crimson Acela nose livery stripes */}

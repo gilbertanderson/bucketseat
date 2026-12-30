@@ -22,6 +22,7 @@ import { SourcePill } from './SourcePill';
 interface Props {
   occurrence: AggregatedOccurrence;
   offer: ProviderOffer;
+  initialSection?: string | null;
   onClose: () => void;
 }
 
@@ -90,7 +91,7 @@ function BowlSeatCanvas({
  * Progressive StubHub-inspired 2D -> Inline 3D Preview Drawer -> Fullscreen 3D Viewport
  * with Row/Seat scrubber and bottom-center 3D / 2D radar mini-map thumbnail switcher.
  */
-export function SportsBowlPicker({ occurrence, offer, onClose }: Props) {
+export function SportsBowlPicker({ occurrence, offer, initialSection = null, onClose }: Props) {
   const themeMode = useAggregatorStore((s) => s.themeMode);
   const lightSurface = themeMode === 'light';
   const venueId: 'arena' | 'stadium' = occurrence.venue.venueTemplate === 'stadium' ? 'stadium' : 'arena';
@@ -104,12 +105,27 @@ export function SportsBowlPicker({ occurrence, offer, onClose }: Props) {
     [venueId, offer.minPrice],
   );
 
-  const [selectedSection, setSelectedSection] = useState<string | null>(null);
-  const [selectedRow, setSelectedRow] = useState<number>(1);
+  const initialMatch = useMemo(
+    () => (initialSection ? sections.find((s) => s.section.toLowerCase() === initialSection.toLowerCase()) ?? null : null),
+    [initialSection, sections],
+  );
+
+  const [selectedSection, setSelectedSection] = useState<string | null>(() => initialMatch?.section ?? null);
+  const [selectedRow, setSelectedRow] = useState<number>(() => initialMatch?.bestRow ?? 1);
   const [seatRatio, setSeatRatio] = useState<number>(0.5);
   const [fullscreen, setFullscreen] = useState(false);
   const [hudHidden, setHudHidden] = useState(false);
   const [minimapOpen, setMinimapOpen] = useState(false);
+
+  useEffect(() => {
+    if (!initialSection) return;
+    const match = sections.find((s) => s.section.toLowerCase() === initialSection.toLowerCase());
+    if (!match) return;
+    setSelectedSection(match.section);
+    setSelectedRow(match.bestRow);
+    setSeatRatio(0.5);
+    setMinimapOpen(false);
+  }, [initialSection, sections]);
 
   const activeSection = useMemo(
     () => (selectedSection ? sections.find((s) => s.section === selectedSection) ?? null : null),

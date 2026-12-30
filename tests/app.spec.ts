@@ -489,4 +489,55 @@ test.describe('BucketSeat — 2D-First Finder, 70/30 Split 3D Studio, Mobile HUD
     await expect(page.getByTestId('sports-fullscreen-3d')).toBeHidden();
     expect(errors).toEqual([]);
   });
+
+  test('Omnibox: StubHub Spurs URL -> Section 207 3D drawer, flight DL402 -> 3D aircraft, Acela 2154 -> 3D train, F1 excluded', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+
+    await page.goto('/bucketseat/');
+    const omnibox = page.getByLabel('Search movies, concerts, sports, flights, or trains');
+
+    // 1. StubHub Spurs URL -> jumps straight to Sports Bowl Section 207 inline 3D drawer
+    await omnibox.fill(
+      'https://www.stubhub.com/san-antonio-spurs-san-antonio-tickets-12-27-2026/event/161713862/?quantity=2&sections=149077&ticketClasses=329',
+    );
+    await expect(page.getByTestId('omnibox-resolve-bar')).toBeVisible();
+    await page.getByTestId('omnibox-jump-btn').click();
+    await expect(page.getByTestId('sports-bowl-picker')).toBeVisible();
+    await expect(page.getByTestId('sports-inline-3d-drawer')).toBeVisible();
+    await expect(page.getByTestId('sports-inline-3d-drawer')).toContainText('Section 207');
+    await page.getByTestId('sports-bowl-picker').getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByTestId('sports-bowl-picker')).toBeHidden();
+
+    // 2. Flight code DL402 -> 3D aircraft cabin studio
+    await omnibox.fill('DL402');
+    await expect(page.getByTestId('omnibox-resolve-bar')).toBeVisible();
+    await page.getByTestId('omnibox-jump-btn').click();
+    const studio = page.getByTestId('split-3d-studio');
+    await expect(studio).toBeVisible();
+    await expect(studio.getByTestId('cinema-3d-viewer')).toHaveAttribute('data-venue-template', 'aircraft');
+    await page.getByTestId('studio-back-btn').click();
+    await expect(studio).toBeHidden();
+
+    // 3. Train number Acela 2154 -> 3D railcar studio
+    await omnibox.fill('Acela 2154');
+    await expect(page.getByTestId('omnibox-resolve-bar')).toBeVisible();
+    await page.getByTestId('omnibox-jump-btn').click();
+    await expect(studio).toBeVisible();
+    await expect(studio.getByTestId('cinema-3d-viewer')).toHaveAttribute('data-venue-template', 'train');
+    await page.getByTestId('studio-back-btn').click();
+    await expect(studio).toBeHidden();
+
+    // 4. F1 query -> explicit exclusion message, no fabricated 3D venue
+    await omnibox.fill('F1 Austin Grand Prix');
+    await expect(page.getByTestId('omnibox-resolve-bar')).toBeVisible();
+    await page.getByTestId('omnibox-jump-btn').click();
+    await expect(page.getByTestId('omnibox-feedback')).toContainText(/temporary seating/i);
+    await expect(studio).toBeHidden();
+    await expect(page.getByTestId('sports-bowl-picker')).toBeHidden();
+
+    expect(errors).toEqual([]);
+  });
 });

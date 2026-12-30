@@ -55,6 +55,8 @@ interface AggregatorState {
   activeOfferId: string | null;
   /** Selected seat IDs in the active seat map (e.g. ["F-6", "F-7"]). */
   selectedSeatIds: string[];
+  /** Optional target section when jumping directly into a Sports 3D bowl drawer (e.g. "207"). */
+  activeSportsSection: string | null;
   /** Non-null activates the 70/30 Split 3D Studio zoomed straight to this seat's first-person perspective. */
   zoomedSeatId: string | null;
   /** Up to 3 pinned seats for instant A/B/C first-person comparison. */
@@ -69,8 +71,8 @@ interface AggregatorState {
   setViewMode: (mode: ViewMode) => void;
   setSortBy: (sort: SortBy) => void;
   search: () => Promise<void>;
-  openOccurrence: (occurrenceId: string, offerProviderId?: string) => void;
-  injectLiveOccurrence: (occurrence: AggregatedOccurrence, autoZoomBest?: boolean) => void;
+  openOccurrence: (occurrenceId: string, offerProviderId?: string, initialSection?: string | null) => void;
+  injectLiveOccurrence: (occurrence: AggregatedOccurrence, autoZoomBest?: boolean, initialSection?: string | null) => void;
   closeOccurrence: () => void;
   selectSeat: (seatId: string) => void;
   pickBestSeats: () => void;
@@ -117,6 +119,7 @@ export const useAggregatorStore = create<AggregatorState>((set, get) => ({
   activeOccurrenceId: null,
   activeOfferId: null,
   selectedSeatIds: [],
+  activeSportsSection: null,
   zoomedSeatId: null,
   compareSeatIds: [],
   hudHidden: false,
@@ -192,8 +195,8 @@ export const useAggregatorStore = create<AggregatorState>((set, get) => ({
     }
   },
 
-  /** Opens the simple 2D seat map first (zoomedSeatId stays null until the user selects a seat). */
-  openOccurrence: (occurrenceId, offerProviderId) => {
+  /** Opens the simple 2D seat map (or Sports bowl drawer at initialSection when provided). */
+  openOccurrence: (occurrenceId, offerProviderId, initialSection) => {
     const { response } = get();
     const found = findActiveOffer(response, occurrenceId, offerProviderId ?? null);
     if (!found) return;
@@ -201,31 +204,37 @@ export const useAggregatorStore = create<AggregatorState>((set, get) => ({
       activeOccurrenceId: occurrenceId,
       activeOfferId: found.offer.providerId,
       selectedSeatIds: [],
+      activeSportsSection: initialSection ?? null,
       zoomedSeatId: null,
       compareSeatIds: [],
       hudHidden: false,
     });
   },
 
-  /** Inject an MCP-inspected live seat map into the store and optionally jump straight into the 70/30 Split 3D Studio. */
-  injectLiveOccurrence: (occurrence, autoZoomBest = true) => {
-    const { response } = get();
+  /** Inject an MCP-inspected live seat map into the store and jump straight into 3D (or Sports inline section drawer). */
+  injectLiveOccurrence: (occurrence, autoZoomBest = true, initialSection = null) => {
+    const { response, query } = get();
     const offer = occurrence.offers[0];
     if (!offer) return;
     const filtered = response.occurrences.filter((o) => o.id !== occurrence.id);
+    const isSports = occurrence.category === 'sports';
     const best = offer.seatSummary?.bestBlock;
     const seatMap = offer.seatMap;
-    const bestSeatIds = autoZoomBest && best && seatMap &&
+    const bestSeatIds =
+      !isSports && autoZoomBest && best && seatMap &&
       best.seatIds.every((id) => seatMap.cells.some((cell) => cell.id === id && cell.state === 'open'))
-      ? best.seatIds
-      : [];
+        ? best.seatIds
+        : [];
     const zoomed = bestSeatIds.length > 0 ? bestSeatIds[Math.floor(bestSeatIds.length / 2)] : null;
+    const nextCategory = query.category !== 'all' && query.category !== occurrence.category ? 'all' : query.category;
     set({
+      query: { ...query, query: '', dateKey: undefined, category: nextCategory },
       response: { ...response, occurrences: [occurrence, ...filtered] },
       activeOccurrenceId: occurrence.id,
       activeOfferId: offer.providerId,
       selectedSeatIds: bestSeatIds,
-      zoomedSeatId: zoomed,
+      activeSportsSection: isSports ? initialSection ?? null : null,
+      zoomedSeatId: isSports ? null : zoomed,
       compareSeatIds: [],
       hudHidden: false,
     });
@@ -236,6 +245,7 @@ export const useAggregatorStore = create<AggregatorState>((set, get) => ({
       activeOccurrenceId: null,
       activeOfferId: null,
       selectedSeatIds: [],
+      activeSportsSection: null,
       zoomedSeatId: null,
       compareSeatIds: [],
       hudHidden: false,

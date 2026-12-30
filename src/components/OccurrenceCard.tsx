@@ -22,6 +22,7 @@ interface Props {
   activeOccurrenceId: string | null;
   activeOfferId: string | null;
   selectedSeatIds: string[];
+  activeSportsSection?: string | null;
   zoomedSeatId: string | null;
   compareSeatIds?: string[];
   watchlistIds: string[];
@@ -73,6 +74,7 @@ export function OccurrenceCard({
   activeOccurrenceId,
   activeOfferId,
   selectedSeatIds,
+  activeSportsSection = null,
   zoomedSeatId,
   compareSeatIds = [],
   watchlistIds,
@@ -302,6 +304,7 @@ export function OccurrenceCard({
             <SportsBowlPicker
               occurrence={activeOcc}
               offer={activeOffer}
+              initialSection={activeSportsSection}
               onClose={onCloseOccurrence}
             />
           ) : (
