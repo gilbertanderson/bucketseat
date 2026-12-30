@@ -36,6 +36,12 @@ import { SourceBar } from '../components/SourceBar';
 import { SplitSeatStudio } from '../components/SplitSeatStudio';
 import { VenueMapView } from '../components/VenueMapView';
 import { WatchlistDrawer } from '../components/WatchlistDrawer';
+import {
+  detectOmniboxIntent,
+  MCP_TOKEN_STORAGE_KEY,
+  MCP_URL_STORAGE_KEY,
+  resolveOmniboxInput,
+} from '../data/mcpClient';
 import type { VenueId } from '../data/venue';
 import { getMuiTheme } from '../design/muiTheme';
 import { prefersDeviceMotionLook, requestSeatMotionPermission } from '../scene/seatLook';
@@ -48,6 +54,7 @@ const CATEGORIES: Array<{ value: 'all' | Category; label: string }> = [
   { value: 'movie', label: 'Movies' },
   { value: 'concert', label: 'Concerts' },
   { value: 'live_theater', label: 'Theater' },
+  { value: 'sports', label: 'Sports' },
   { value: 'flight', label: 'Flights' },
   { value: 'train', label: 'Trains' },
 ];
@@ -67,6 +74,7 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
   const activeOccurrenceId = useAggregatorStore((s) => s.activeOccurrenceId);
   const activeOfferId = useAggregatorStore((s) => s.activeOfferId);
   const selectedSeatIds = useAggregatorStore((s) => s.selectedSeatIds);
+  const activeSportsSection = useAggregatorStore((s) => s.activeSportsSection);
   const zoomedSeatId = useAggregatorStore((s) => s.zoomedSeatId);
   const compareSeatIds = useAggregatorStore((s) => s.compareSeatIds);
   const hudHidden = useAggregatorStore((s) => s.hudHidden);
@@ -102,6 +110,12 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
   const [watchlistOpen, setWatchlistOpen] = useState(false);
   const [lastListMode, setLastListMode] = useState<'by_show' | 'by_venue'>('by_show');
   const [venueOpen, setVenueOpen] = useState(false);
+  const [omniboxLoading, setOmniboxLoading] = useState(false);
+  const [omniboxFeedback, setOmniboxFeedback] = useState<{
+    severity: 'success' | 'info' | 'warning' | 'error';
+    text: string;
+    bookingUrl?: string;
+  } | null>(null);
 
   const openVenue3D = useCallback(
     (occ: AggregatedOccurrence) => {
@@ -207,6 +221,73 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
     (!query.includeUnverified ? 1 : 0);
 
   const isMapView = viewMode === 'map';
+
+  const omniboxIntent = useMemo(() => detectOmniboxIntent(query.query), [query.query]);
+
+  const handleMatchedOccurrence = useCallback(
+    (occurrenceId: string, initialSection?: string | null) => {
+      const target = response.occurrences.find((o) => o.id === occurrenceId);
+      if (!target) return;
+      if (query.category !== 'all' && query.category !== target.category) {
+        updateQuery({ category: 'all' });
+      }
+      if (query.query) updateQuery({ query: '' });
+      if (query.dateKey) updateQuery({ dateKey: undefined });
+      if (viewMode === 'map' && target.category === 'sports') {
+        setViewMode(lastListMode);
+      }
+      openOccurrence(occurrenceId, target.offers[0]?.providerId, initialSection ?? null);
+    },
+    [response.occurrences, query.category, query.query, query.dateKey, updateQuery, viewMode, lastListMode, setViewMode, openOccurrence],
+  );
+
+  const handleOmniboxJump = useCallback(async () => {
+    const clean = query.query.trim();
+    if (!clean) return;
+    setOmniboxLoading(true);
+    setOmniboxFeedback(null);
+    let savedBridge = (import.meta.env.VITE_MCP_BRIDGE_URL as string | undefined) || '';
+    let savedToken = '';
+    try {
+      savedBridge = localStorage.getItem(MCP_URL_STORAGE_KEY) || savedBridge;
+      savedToken = localStorage.getItem(MCP_TOKEN_STORAGE_KEY) || '';
+    } catch {
+      // ignore storage errors
+    }
+    try {
+      const result = await resolveOmniboxInput(clean, {
+        partySize: query.partySize,
+        bridgeUrl: savedBridge,
+        apiToken: savedToken,
+        existingOccurrences: response.occurrences,
+      });
+      if (result.ok && result.occurrence) {
+        injectLiveOccurrence(result.occurrence, true, result.initialSection ?? null);
+        setOmniboxFeedback(
+          result.message
+            ? { severity: result.severity, text: result.message, bookingUrl: result.bookingUrl }
+            : null,
+        );
+        return;
+      }
+      if (result.ok && result.matchedOccurrenceId) {
+        handleMatchedOccurrence(result.matchedOccurrenceId, result.initialSection ?? null);
+        setOmniboxFeedback(
+          result.message
+            ? { severity: result.severity, text: result.message, bookingUrl: result.bookingUrl }
+            : null,
+        );
+        return;
+      }
+      setOmniboxFeedback({
+        severity: result.severity,
+        text: result.message || 'Could not resolve this input.',
+        bookingUrl: result.bookingUrl,
+      });
+    } finally {
+      setOmniboxLoading(false);
+    }
+  }, [query.query, query.partySize, response.occurrences, injectLiveOccurrence, handleMatchedOccurrence]);
 
   const handleSelectListMode = (mode: 'by_show' | 'by_venue') => {
     setLastListMode(mode);
@@ -403,10 +484,19 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
             <TextField
               size="small"
               fullWidth
-              placeholder="Search movies, concerts, flights, or trains…"
+              placeholder="Search shows, paste a ticket URL, or enter DL402 / Acela 2154…"
               value={query.query}
-              onChange={(e) => updateQuery({ query: e.target.value })}
-              slotProps={{ htmlInput: { 'aria-label': 'Search movies, concerts, flights, or trains' } }}
+              onChange={(e) => {
+                updateQuery({ query: e.target.value });
+                if (omniboxFeedback) setOmniboxFeedback(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && omniboxIntent.kind !== 'search_query') {
+                  e.preventDefault();
+                  void handleOmniboxJump();
+                }
+              }}
+              slotProps={{ htmlInput: { 'aria-label': 'Search movies, concerts, sports, flights, or trains' } }}
               sx={{ gridColumn: { xs: '1 / -1', sm: 'auto' }, minWidth: 0 }}
             />
             <TextField
@@ -449,6 +539,66 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
             </Button>
           </Box>
 
+          {omniboxIntent.kind !== 'search_query' && (
+            <Box
+              data-testid="omnibox-resolve-bar"
+              sx={{
+                mt: 1,
+                pt: 1,
+                borderTop: '1px solid',
+                borderColor: 'divider',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 1,
+                flexWrap: 'wrap',
+              }}
+            >
+              <Chip
+                size="small"
+                variant="outlined"
+                color={omniboxIntent.kind === 'f1_excluded' ? 'warning' : 'primary'}
+                label={omniboxIntent.label}
+                sx={{ fontFamily: 'var(--font-mono)', fontSize: 11.5 }}
+              />
+              <Button
+                size="small"
+                variant="contained"
+                data-testid="omnibox-jump-btn"
+                disabled={omniboxLoading}
+                onClick={() => void handleOmniboxJump()}
+                sx={{ borderRadius: 99, px: 1.75, flexShrink: 0 }}
+              >
+                {omniboxLoading ? 'Resolving…' : omniboxIntent.ctaLabel}
+              </Button>
+            </Box>
+          )}
+
+          {omniboxFeedback && (
+            <Alert
+              severity={omniboxFeedback.severity}
+              data-testid="omnibox-feedback"
+              onClose={() => setOmniboxFeedback(null)}
+              sx={{ mt: 1, borderRadius: 2 }}
+              action={
+                omniboxFeedback.bookingUrl ? (
+                  <Button
+                    size="small"
+                    color="inherit"
+                    component="a"
+                    href={omniboxFeedback.bookingUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open Site ↗
+                  </Button>
+                ) : undefined
+              }
+            >
+              {omniboxFeedback.text}
+            </Alert>
+          )}
+
           <Collapse in={filtersOpen}>
             <Box sx={{ pt: 1.75, mt: 1.5, borderTop: '1px solid', borderColor: 'divider', display: 'flex', flexDirection: 'column', gap: 1.5 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 1, flexWrap: 'wrap' }}>
@@ -466,9 +616,11 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
               <Collapse in={mcpOpen} unmountOnExit>
                 <LiveUrlInspector
                   partySize={query.partySize}
-                  onLoadedOccurrence={(occ) => {
-                    injectLiveOccurrence(occ, true);
+                  existingOccurrences={response.occurrences}
+                  onLoadedOccurrence={(occ, initialSection) => {
+                    injectLiveOccurrence(occ, true, initialSection ?? null);
                   }}
+                  onMatchedOccurrence={handleMatchedOccurrence}
                 />
               </Collapse>
               <DateHeatStrip
@@ -610,6 +762,7 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
             activeOccurrenceId={activeOccurrenceId}
             activeOfferId={activeOfferId}
             selectedSeatIds={selectedSeatIds}
+            activeSportsSection={activeSportsSection}
             zoomedSeatId={zoomedSeatId}
             watchlistIds={watchlistIds}
             onOpenOccurrence={openOccurrence}
@@ -637,6 +790,7 @@ function FinderContent({ onOpenHall: _onOpenHall }: Props) {
                 activeOccurrenceId={activeOccurrenceId}
                 activeOfferId={activeOfferId}
                 selectedSeatIds={selectedSeatIds}
+                activeSportsSection={activeSportsSection}
                 zoomedSeatId={zoomedSeatId}
                 compareSeatIds={compareSeatIds}
                 watchlistIds={watchlistIds}

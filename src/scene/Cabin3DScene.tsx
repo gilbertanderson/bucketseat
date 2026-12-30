@@ -12,6 +12,7 @@ import {
 } from '../three/CabinBuilder';
 import {
   buildBlendedWingletGeometry,
+  buildBoeing737CutawayGeometries,
   buildCurvedFuselageWallGeometry,
   buildFlutedCurtainGeometry,
   buildSweptAirfoilWingGeometry,
@@ -26,35 +27,26 @@ function prefersReducedMotion(): boolean {
   return typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-/** Animated golden-hour horizon sky & multi-layered volumetric cumulus cloud deck outside aircraft windows. */
-function SkyCloudBackdrop({
-  x,
-  centerZ,
-  length,
-  side,
-}: {
-  x: number;
-  centerZ: number;
-  length: number;
-  side: -1 | 1;
-}) {
+/** Seamless 360-degree stratospheric sky & sunlit cumulus cloud sea dome (zero seams, zero flat voids). */
+function SkyCloudDome({ centerZ }: { centerZ: number }) {
   const reduced = useMemo(() => prefersReducedMotion(), []);
   const mat = useMemo(
     () =>
       new THREE.ShaderMaterial({
         uniforms: { uTime: { value: 0 } },
-        side: THREE.DoubleSide,
+        side: THREE.BackSide,
+        depthWrite: false,
         toneMapped: false,
         vertexShader: `
-          varying vec2 vUv;
+          varying vec3 vLocalDir;
           void main() {
-            vUv = uv;
+            vLocalDir = normalize(position);
             gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
           }
         `,
         fragmentShader: `
           precision highp float;
-          varying vec2 vUv;
+          varying vec3 vLocalDir;
           uniform float uTime;
 
           float hash(vec2 p) {
@@ -80,39 +72,44 @@ function SkyCloudBackdrop({
           }
 
           void main() {
-            float y = vUv.y;
+            vec3 dir = normalize(vLocalDir);
+            float h = dir.y + 0.08;
+
             vec3 zenith = vec3(0.08, 0.24, 0.58);
-            vec3 midSky = vec3(0.32, 0.54, 0.86);
-            vec3 horizon = vec3(1.0, 0.80, 0.60);
-            vec3 cloudLit = vec3(1.0, 0.96, 0.90);
-            vec3 cloudMid = vec3(0.76, 0.80, 0.90);
-            vec3 cloudShade = vec3(0.38, 0.44, 0.62);
+            vec3 midSky = vec3(0.30, 0.55, 0.88);
+            vec3 horizon = vec3(0.98, 0.82, 0.64);
+            vec3 sky = mix(horizon, midSky, smoothstep(-0.02, 0.22, h));
+            sky = mix(sky, zenith, smoothstep(0.18, 0.62, h));
 
-            vec3 sky = mix(horizon, midSky, smoothstep(0.44, 0.62, y));
-            sky = mix(sky, zenith, smoothstep(0.56, 0.86, y));
+            // Warm golden-hour solar disc glow off port/forward horizon
+            vec3 sunDir = normalize(vec3(-0.78, 0.16, -0.58));
+            float sunDot = max(0.0, dot(dir, sunDir));
+            sky += vec3(1.0, 0.86, 0.60) * pow(sunDot, 16.0) * 0.72;
+            sky += vec3(1.0, 0.64, 0.36) * pow(sunDot, 4.0) * 0.22;
 
-            vec2 sunPos = vec2(0.46, 0.50);
-            float sunD = length((vUv - sunPos) * vec2(2.2, 1.0));
-            sky += vec3(1.0, 0.88, 0.62) * exp(-sunD * 5.8) * 0.92;
-            sky += vec3(1.0, 0.62, 0.34) * exp(-sunD * 2.3) * 0.32;
+            // Seamless projected cumulus cloud sea below the horizon (zero UV pole artifacts)
+            vec2 cloudUv = dir.xz / max(0.18, -h + 0.05) * 1.45 + vec2(uTime * 0.022, uTime * 0.014);
+            float c1 = fbm(cloudUv);
+            float c2 = fbm(cloudUv * 2.2 + 3.7);
+            float lit = smoothstep(0.22, 0.82, c1 * 0.64 + c2 * 0.36);
 
-            // Dense backlit stratospheric cumulus blanket below horizon (matches Queensland wing photo)
-            float c1 = fbm(vec2(vUv.x * 11.0 + uTime * 0.045, y * 7.5));
-            float c2 = fbm(vec2(vUv.x * 22.0 + uTime * 0.09, y * 13.0 + 4.1));
-            float deck = smoothstep(0.49, 0.40, y + (c1 - 0.5) * 0.055);
-            float litFactor = smoothstep(0.24, 0.78, c1 * 0.65 + c2 * 0.35 + (0.46 - y) * 0.3);
-            vec3 clouds = mix(cloudShade, cloudMid, smoothstep(0.18, 0.58, litFactor));
-            clouds = mix(clouds, cloudLit, smoothstep(0.54, 0.92, litFactor));
-            // Lower deep shadow valley peeking through clouds
-            float gap = smoothstep(0.34, 0.14, y) * smoothstep(0.42, 0.2, c1);
-            clouds = mix(clouds, vec3(0.18, 0.25, 0.30), gap * 0.65);
-            vec3 col = mix(sky, clouds, deck * 0.97);
+            vec3 cloudShade = vec3(0.46, 0.54, 0.68);
+            vec3 cloudMid = vec3(0.78, 0.83, 0.91);
+            vec3 cloudLit = vec3(0.98, 0.96, 0.92);
+            vec3 clouds = mix(cloudShade, cloudMid, smoothstep(0.18, 0.56, lit));
+            clouds = mix(clouds, cloudLit, smoothstep(0.54, 0.92, lit));
 
-            // Soft horizon haze blend
-            float haze = exp(-abs(y - 0.44) * 14.0);
-            col = mix(col, vec3(1.0, 0.90, 0.78), haze * 0.28);
+            float gap = smoothstep(0.38, 0.18, c1) * smoothstep(-0.08, -0.45, h);
+            clouds = mix(clouds, vec3(0.26, 0.36, 0.52), gap * 0.48);
 
-            gl_FragColor = vec4(clamp(col, 0.0, 1.25), 1.0);
+            // Fade cloud deck gently into warm misty horizon band
+            float belowMask = smoothstep(0.04, -0.06, h);
+            float horizonHaze = exp(-abs(h) * 12.0);
+            clouds = mix(clouds, vec3(0.90, 0.88, 0.86), horizonHaze * 0.45);
+            vec3 col = mix(sky, clouds, belowMask);
+            col = mix(col, vec3(0.98, 0.88, 0.78), horizonHaze * 0.24);
+
+            gl_FragColor = vec4(clamp(col, 0.0, 1.18), 1.0);
           }
         `,
       }),
@@ -125,8 +122,8 @@ function SkyCloudBackdrop({
   });
 
   return (
-    <mesh position={[x, 0.6, centerZ]} rotation={[0, side === -1 ? Math.PI / 2 : -Math.PI / 2, 0]} material={mat}>
-      <planeGeometry args={[length + 96, 20]} />
+    <mesh position={[0, 0, centerZ]} material={mat} raycast={() => null}>
+      <sphereGeometry args={[76, 32, 20]} />
     </mesh>
   );
 }
@@ -181,16 +178,16 @@ function PassingLandscapeShader({
 
           void main() {
             float y = vUv.y;
-            float scrollFar = vUv.x * 7.5 + uTime * 0.12;
-            float scrollMid = vUv.x * 14.0 + uTime * 0.34;
-            float scrollNear = vUv.x * 26.0 + uTime * 0.72;
+            float scrollFar = vUv.x * 24.0 + uTime * 0.12;
+            float scrollMid = vUv.x * 44.0 + uTime * 0.34;
+            float scrollNear = vUv.x * 82.0 + uTime * 0.72;
 
             vec3 skyTop = vec3(0.14, 0.28, 0.56);
             vec3 horizon = vec3(1.0, 0.72, 0.44);
             vec3 col = mix(horizon, skyTop, smoothstep(0.38, 0.94, y));
 
             // Glowing afternoon sun & soft wispy clouds
-            float sd = length((vUv - vec2(0.54, 0.58)) * vec2(2.6, 1.0));
+            float sd = length((vUv - vec2(0.54, 0.58)) * vec2(6.5, 1.0));
             col += vec3(1.0, 0.92, 0.70) * exp(-sd * 5.2) * 0.85;
             float cloud = fbm(vec2(scrollFar * 0.9, y * 5.0));
             if (y > 0.44) {
@@ -216,13 +213,13 @@ function PassingLandscapeShader({
             }
 
             // Realistic overhead catenary wires + subtle tapered metallic H-beam gantry masts
-            float wireY = 0.68 - 0.018 * abs(fract(vUv.x * 10.0 + uTime * 0.38) - 0.5);
+            float gx = fract(vUv.x * 32.0 + uTime * 0.38);
+            float wireY = 0.68 - 0.018 * abs(gx - 0.5);
             float wire = smoothstep(0.0045, 0.001, abs(y - wireY));
-            float messengerY = 0.735 - 0.035 * pow(fract(vUv.x * 10.0 + uTime * 0.38) - 0.5, 2.0) * 4.0;
+            float messengerY = 0.735 - 0.035 * pow(gx - 0.5, 2.0) * 4.0;
             float messenger = smoothstep(0.0038, 0.0008, abs(y - messengerY));
             col = mix(col, vec3(0.16, 0.18, 0.22), max(wire, messenger) * 0.75);
 
-            float gx = fract(vUv.x * 10.0 + uTime * 0.38);
             if (gx > 0.986 && gx < 0.996 && y > 0.18 && y < 0.78) {
               col = mix(vec3(0.22, 0.25, 0.30), vec3(0.42, 0.44, 0.48), step(0.992, gx));
             }
@@ -244,7 +241,7 @@ function PassingLandscapeShader({
 
   return (
     <mesh position={[x, 1.3, centerZ]} rotation={[0, side === -1 ? Math.PI / 2 : -Math.PI / 2, 0]} material={mat}>
-      <planeGeometry args={[length + 28, 11]} />
+      <planeGeometry args={[length + 140, 20]} />
     </mesh>
   );
 }
@@ -410,7 +407,7 @@ function InstancedCabinSeats({
       fr.setMatrixAt(i, dummy.matrix);
 
       if (ife && isAircraft) {
-        dummy.position.set(pos[0], pos[1] + 0.875, pos[2] + preset.seatD * 0.415 + 0.0155);
+        dummy.position.set(pos[0], pos[1] + 0.832, pos[2] + preset.seatD * 0.415 + 0.022);
         dummy.rotation.set(-0.15, 0, 0);
         dummy.updateMatrix();
         ife.setMatrixAt(i, dummy.matrix);
@@ -677,6 +674,20 @@ export function AircraftCabinScene({
     };
   }, [wingChord]);
 
+  // Sculpted Boeing 737 exterior cutaway silhouette (nose, cockpit glass, belly, upswept tail, dorsal fin, stabs, APU, rim)
+  const b737 = useMemo(
+    () =>
+      buildBoeing737CutawayGeometries({
+        halfW,
+        frontZ: dims.frontZ,
+        backZ: dims.backZ,
+        wingStartZ,
+        wingEndZ,
+        cutawayTopY: 1.5,
+      }),
+    [halfW, dims.frontZ, dims.backZ, wingStartZ, wingEndZ],
+  );
+
   useEffect(
     () => () => {
       sideWalls.forEach((w) => w.geo.dispose());
@@ -686,8 +697,16 @@ export function AircraftCabinScene({
       aeroGeos.right.wing.dispose();
       aeroGeos.right.winglet.dispose();
       aeroGeos.nacelle.dispose();
+      b737.fuselageBelly.dispose();
+      b737.noseCone.dispose();
+      b737.cockpitGlass.dispose();
+      b737.tailCone.dispose();
+      b737.verticalFin.dispose();
+      b737.horizontalStab.dispose();
+      b737.apuNozzle.dispose();
+      b737.cutawayRim.dispose();
     },
-    [sideWalls, binGeo, aeroGeos],
+    [sideWalls, binGeo, aeroGeos, b737],
   );
 
   const carpetDiff = useMemo(() => tileTexture(pbr?.carpetDiff, 3, Math.max(4, Math.round(dims.length * 0.75))), [pbr?.carpetDiff, dims.length]);
@@ -703,7 +722,7 @@ export function AircraftCabinScene({
 
   return (
     <group>
-      <ambientLight intensity={dollhouseMode ? 0.34 : 0.28} color="#dce7ff" />
+      <ambientLight intensity={dollhouseMode ? 0.36 : 0.34} color="#eef2f9" />
       <hemisphereLight args={['#ffdfc0', '#1f293d', 0.36]} />
       <directionalLight
         position={[7, 7, centerZ - 4]}
@@ -720,9 +739,8 @@ export function AircraftCabinScene({
       <pointLight position={[0, dims.height - 0.25, centerZ]} intensity={3.6} distance={9} color={preset.moodColorB} />
       <pointLight position={[0, dims.height - 0.25, dims.backZ - 2]} intensity={3.6} distance={8} color={preset.moodColorA} />
 
-      {/* Outside golden-hour sky & backlit cumulus cloud deck */}
-      <SkyCloudBackdrop x={-(halfW + 13)} centerZ={centerZ} length={dims.length} side={-1} />
-      <SkyCloudBackdrop x={halfW + 13} centerZ={centerZ} length={dims.length} side={1} />
+      {/* Seamless 360-degree high-altitude sky & cumulus cloud sea dome */}
+      <SkyCloudDome centerZ={centerZ} />
 
       {/* Photo-accurate swept airfoil wings, flap track fairings, blended winglets & hollow turbofans */}
       {[aeroGeos.left, aeroGeos.right].map(({ side, wing, winglet }) => (
@@ -826,8 +844,8 @@ export function AircraftCabinScene({
         <group key={`wall-${side}`}>
           <mesh position={[side * halfW, 0, 0]} geometry={geo} receiveShadow>
             <meshStandardMaterial
-              color="#c8d1de"
-              roughness={0.56}
+              color="#dfe3ea"
+              roughness={0.54}
               metalness={0.06}
               normalMap={pbr?.metalNor}
               normalScale={new THREE.Vector2(0.08, 0.08)}
@@ -848,9 +866,9 @@ export function AircraftCabinScene({
                   side={THREE.DoubleSide}
                 />
               </mesh>
-              {/* Partially lowered pull-shade rib at top of oval well */}
-              <mesh position={[-side * 0.032, 0.185, 0]}>
-                <boxGeometry args={[0.02, 0.065, 0.28]} />
+              {/* Partially lowered pull-shade rib neatly inside top oval well */}
+              <mesh position={[-side * 0.032, 0.175, 0]}>
+                <boxGeometry args={[0.018, 0.05, 0.21]} />
                 <meshStandardMaterial color="#d2d9e4" roughness={0.55} />
               </mesh>
               {/* 787 dim-control ring under sill */}
@@ -908,37 +926,114 @@ export function AircraftCabinScene({
         </group>
       )}
 
-      {/* 1:20 Dollhouse Cutaway curved lower exterior fuselage hull + architectural plinth */}
-      {dollhouseMode && (
+      {/* 1:20 Dollhouse Cutaway: full sculpted Boeing 737 exterior silhouette */}
+      {dollhouseMode ? (
         <group>
-          <mesh
-            position={[0, 0.18, centerZ]}
-            rotation={[Math.PI / 2, 0, 0]}
-            scale={[halfW * 1.03, 1, 0.28]}
-          >
-            <cylinderGeometry args={[1, 1, dims.length + 0.42, 28, 1, true, 0, Math.PI]} />
-            <meshStandardMaterial color="#cbd5e1" metalness={0.5} roughness={0.34} side={THREE.DoubleSide} />
+          {/* Lower curved fuselage belly shell with wing-to-body fairing */}
+          <mesh geometry={b737.fuselageBelly} receiveShadow>
+            <meshStandardMaterial
+              color="#dde4ee"
+              metalness={0.38}
+              roughness={0.32}
+              normalMap={pbr?.metalNor}
+              normalScale={new THREE.Vector2(0.1, 0.1)}
+              side={THREE.DoubleSide}
+            />
           </mesh>
-          <mesh position={[0, -0.1, centerZ]}>
-            <boxGeometry args={[dims.width + 0.52, 0.055, dims.length + 0.95]} />
-            <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+          {/* Ogive radome nose cone with classic 737 stepped cockpit brow */}
+          <mesh geometry={b737.noseCone} castShadow receiveShadow>
+            <meshStandardMaterial
+              color="#dde4ee"
+              metalness={0.38}
+              roughness={0.3}
+              normalMap={pbr?.metalNor}
+              normalScale={new THREE.Vector2(0.08, 0.08)}
+            />
+          </mesh>
+          {/* 6-pane dark aviation cockpit windshield band */}
+          <mesh geometry={b737.cockpitGlass}>
+            <meshStandardMaterial color="#0b1526" metalness={0.68} roughness={0.08} />
+          </mesh>
+          {/* High-spine upswept rear tailcone */}
+          <mesh geometry={b737.tailCone} castShadow receiveShadow>
+            <meshStandardMaterial
+              color="#dde4ee"
+              metalness={0.38}
+              roughness={0.3}
+              normalMap={pbr?.metalNor}
+              normalScale={new THREE.Vector2(0.08, 0.08)}
+            />
+          </mesh>
+          {/* Signature BucketSeat crimson dorsal-fin vertical stabilizer */}
+          <mesh geometry={b737.verticalFin} castShadow receiveShadow>
+            <meshStandardMaterial color="#b91c34" metalness={0.34} roughness={0.34} />
+          </mesh>
+          {/* Twin swept airfoil horizontal stabilizers */}
+          <mesh geometry={b737.horizontalStab} castShadow receiveShadow>
+            <meshStandardMaterial
+              color="#dde4ee"
+              metalness={0.4}
+              roughness={0.3}
+              normalMap={pbr?.metalNor}
+              normalScale={new THREE.Vector2(0.1, 0.1)}
+            />
+          </mesh>
+          {/* Brushed titanium APU exhaust cone + satin-aluminum cutaway rim rails */}
+          <mesh geometry={b737.apuNozzle}>
+            <meshStandardMaterial color="#8f9bae" metalness={0.78} roughness={0.28} />
+          </mesh>
+          <mesh geometry={b737.cutawayRim}>
+            <meshStandardMaterial color="#8f9bae" metalness={0.78} roughness={0.28} />
+          </mesh>
+          {/* Subtle navy/crimson Boeing fuselage cheatline pinstripes along lower waist */}
+          {[-1, 1].map((side) => (
+            <group key={`cheat-${side}`}>
+              <mesh position={[side * (halfW + 0.06), 0.72, centerZ]}>
+                <boxGeometry args={[0.018, 0.065, dims.length + 0.08]} />
+                <meshStandardMaterial color="#1e3a5f" metalness={0.25} roughness={0.38} />
+              </mesh>
+              <mesh position={[side * (halfW + 0.062), 0.655, centerZ]}>
+                <boxGeometry args={[0.018, 0.028, dims.length + 0.08]} />
+                <meshStandardMaterial color="#b91c34" metalness={0.25} roughness={0.38} />
+              </mesh>
+            </group>
+          ))}
+          {/* Recessed dark interior pressure bulkheads clipped cleanly below cutaway rim */}
+          {[dims.frontZ + 0.02, dims.backZ - 0.02].map((bz, idx) => (
+            <group key={`pcap-${idx}`}>
+              <mesh position={[0, 0.7, bz]}>
+                <boxGeometry args={[dims.width - 0.18, 1.24, 0.06]} />
+                <meshStandardMaterial color={idx === 0 ? '#252e3f' : '#1e2533'} roughness={0.62} metalness={0.14} />
+              </mesh>
+              <mesh position={[0, 0.06, bz]}>
+                <boxGeometry args={[dims.width * 0.68, 0.14, 0.06]} />
+                <meshStandardMaterial color={idx === 0 ? '#202836' : '#1a202d'} roughness={0.7} />
+              </mesh>
+            </group>
+          ))}
+          {/* Compact glowing green EXIT sign tucked inside front cutaway bulkhead */}
+          <mesh position={[0, 1.24, dims.frontZ + 0.07]}>
+            <boxGeometry args={[0.38, 0.11, 0.03]} />
+            <meshBasicMaterial color="#34d399" toneMapped={false} />
           </mesh>
         </group>
+      ) : (
+        <>
+          {/* Front galley bulkhead & rear lavatory bulkhead with glowing green EXIT signs */}
+          <mesh position={[0, dims.height / 2 - 0.04, dims.frontZ]}>
+            <boxGeometry args={[dims.width, dims.height, 0.16]} />
+            <meshStandardMaterial color="#252e3f" roughness={0.62} metalness={0.14} />
+          </mesh>
+          <mesh position={[0, dims.height - 0.44, dims.frontZ + 0.1]}>
+            <boxGeometry args={[0.4, 0.13, 0.04]} />
+            <meshBasicMaterial color="#34d399" toneMapped={false} />
+          </mesh>
+          <mesh position={[0, dims.height / 2 - 0.04, dims.backZ]}>
+            <boxGeometry args={[dims.width, dims.height, 0.18]} />
+            <meshStandardMaterial color="#1e2533" roughness={0.68} />
+          </mesh>
+        </>
       )}
-
-      {/* Front galley bulkhead & rear lavatory bulkhead with glowing green EXIT signs */}
-      <mesh position={[0, dims.height / 2 - 0.04, dims.frontZ]}>
-        <boxGeometry args={[dims.width, dollhouseMode ? dims.height * 0.72 : dims.height, 0.16]} />
-        <meshStandardMaterial color="#252e3f" roughness={0.62} metalness={0.14} />
-      </mesh>
-      <mesh position={[0, dollhouseMode ? 1.38 : dims.height - 0.44, dims.frontZ + 0.1]}>
-        <boxGeometry args={[0.4, 0.13, 0.04]} />
-        <meshBasicMaterial color="#34d399" toneMapped={false} />
-      </mesh>
-      <mesh position={[0, dims.height / 2 - 0.04, dims.backZ]}>
-        <boxGeometry args={[dims.width, dollhouseMode ? dims.height * 0.72 : dims.height, 0.18]} />
-        <meshStandardMaterial color="#1e2533" roughness={0.68} />
-      </mesh>
 
       {/* Exit row illuminated wall markers */}
       {(grid.transportMeta?.exitRows ?? []).map((er) => {
@@ -1072,14 +1167,39 @@ export function TrainCabinScene({
     return new THREE.LatheGeometry(pts, 18);
   }, []);
 
+  // Sleek aerodynamic Alstom Avelia Liberty / Acela bullet nose profile extruded across coach width
+  const trainNoseGeo = useMemo(() => {
+    const s = new THREE.Shape();
+    s.moveTo(0, 0.14);
+    s.lineTo(2.45, 0.16);
+    s.quadraticCurveTo(2.72, 0.22, 2.55, 0.56);
+    s.quadraticCurveTo(1.75, 1.18, 0.72, 1.66);
+    s.lineTo(0, 1.76);
+    s.closePath();
+    const g = new THREE.ExtrudeGeometry(s, {
+      depth: dims.width * 0.88,
+      bevelEnabled: true,
+      bevelThickness: 0.12,
+      bevelSize: 0.08,
+      bevelSegments: 3,
+      curveSegments: 14,
+    });
+    g.translate(0, 0, -(dims.width * 0.88) / 2);
+    // Rotate so +x shape axis runs forward along -Z (nose tip pointing -Z)
+    g.rotateY(Math.PI / 2);
+    g.computeVertexNormals();
+    return g;
+  }, [dims.width]);
+
   useEffect(
     () => () => {
       sideWalls.forEach((w) => w.geo.dispose());
       curtainGeo.dispose();
       tableTopGeo.dispose();
       lampBaseGeo.dispose();
+      trainNoseGeo.dispose();
     },
-    [sideWalls, curtainGeo, tableTopGeo, lampBaseGeo],
+    [sideWalls, curtainGeo, tableTopGeo, lampBaseGeo, trainNoseGeo],
   );
 
   const carpetDiff = useMemo(() => tileTexture(pbr?.carpetDiff, 3, Math.max(4, Math.round(dims.length * 0.75))), [pbr?.carpetDiff, dims.length]);
@@ -1110,8 +1230,8 @@ export function TrainCabinScene({
       <pointLight position={[0, dims.height - 0.25, centerZ + 3]} intensity={4.5} distance={9} color="#ffd89c" />
 
       {/* Passing golden-hour countryside hills, trees & H-beam catenary gantries */}
-      <PassingLandscapeShader x={-(halfW + 8)} centerZ={centerZ} length={dims.length} side={-1} />
-      <PassingLandscapeShader x={halfW + 8} centerZ={centerZ} length={dims.length} side={1} />
+      <PassingLandscapeShader x={-(halfW + 18)} centerZ={centerZ} length={dims.length} side={-1} />
+      {!dollhouseMode && <PassingLandscapeShader x={halfW + 18} centerZ={centerZ} length={dims.length} side={1} />}
 
       {/* Ribbed commercial railcar carpet + metallic aisle rails + pinpoint red/amber aisle LEDs (train_1.jpg) */}
       <mesh position={[0, 0, centerZ]} receiveShadow>
@@ -1217,8 +1337,8 @@ export function TrainCabinScene({
       )}
 
       {/* Walnut-veneered vestibule end bulkheads & glowing QUIET CAR header */}
-      <mesh position={[0, dims.height / 2, dims.frontZ]}>
-        <boxGeometry args={[dims.width, dims.height, 0.16]} />
+      <mesh position={[0, dollhouseMode ? 0.89 : dims.height / 2, dims.frontZ]}>
+        <boxGeometry args={[dims.width, dollhouseMode ? 1.78 : dims.height, 0.16]} />
         <meshStandardMaterial
           color="#6e4b34"
           map={pbr?.walnutDiff}
@@ -1227,16 +1347,16 @@ export function TrainCabinScene({
           roughness={0.62}
         />
       </mesh>
-      <mesh position={[0, 1.05, dims.frontZ + 0.1]}>
-        <boxGeometry args={[0.88, 1.95, 0.04]} />
+      <mesh position={[0, dollhouseMode ? 0.84 : 1.05, dims.frontZ + 0.1]}>
+        <boxGeometry args={[0.88, dollhouseMode ? 1.56 : 1.95, 0.04]} />
         <meshStandardMaterial color="#1f2933" roughness={0.25} metalness={0.48} />
       </mesh>
-      <mesh position={[0, dims.height - 0.28, dims.frontZ + 0.11]}>
+      <mesh position={[0, dollhouseMode ? 1.66 : dims.height - 0.28, dims.frontZ + 0.11]}>
         <boxGeometry args={[0.76, 0.16, 0.04]} />
         <meshBasicMaterial color={grid.transportMeta?.quietCar ? '#2dd4bf' : '#ffd27a'} toneMapped={false} />
       </mesh>
-      <mesh position={[0, dims.height / 2, dims.backZ]}>
-        <boxGeometry args={[dims.width, dims.height, 0.16]} />
+      <mesh position={[0, dollhouseMode ? 0.89 : dims.height / 2, dims.backZ]}>
+        <boxGeometry args={[dims.width, dollhouseMode ? 1.78 : dims.height, 0.16]} />
         <meshStandardMaterial
           color="#6e4b34"
           map={pbr?.walnutDiff}
@@ -1277,19 +1397,71 @@ export function TrainCabinScene({
                   <cylinderGeometry args={[0.052, 0.072, 0.095, 18]} />
                   <meshBasicMaterial color="#ffe4aa" toneMapped={false} />
                 </mesh>
-                <pointLight position={[-side * 0.08, 0.22, 0]} intensity={1.8} distance={2.8} decay={2} color="#ffd08a" />
+                <pointLight position={[-side * 0.22, 0.28, 0]} intensity={0.55} distance={2.4} decay={1.6} color="#ffd08a" />
               </group>
             </group>
           );
         });
       })}
 
-      {/* 1:20 Dollhouse MR cutaway plinth trim */}
+      {/* 1:20 Dollhouse MR cutaway: Acela aerodynamic bullet nose, rear fairing & twin steel rails on wooden ties */}
       {dollhouseMode && (
-        <mesh position={[0, -0.08, centerZ]}>
-          <boxGeometry args={[dims.width + 0.45, 0.06, dims.length + 0.9]} />
-          <meshBasicMaterial color="#2dd4bf" toneMapped={false} />
-        </mesh>
+        <group>
+          {/* Sleek sculpted Amtrak Acela aerodynamic wedge nose cone (-Z forward) */}
+          <group position={[0, 0, dims.frontZ]}>
+            <mesh geometry={trainNoseGeo} castShadow receiveShadow>
+              <meshStandardMaterial color="#d2d8e2" metalness={0.54} roughness={0.26} />
+            </mesh>
+            {/* Dark Amtrak Acela cab mask & flush sloped wraparound windshield */}
+            <mesh position={[0, 1.38, -1.44]} rotation={[1.04, 0, 0]}>
+              <boxGeometry args={[dims.width * 0.76, 0.78, 0.1]} />
+              <meshStandardMaterial color="#0b1526" metalness={0.72} roughness={0.08} />
+            </mesh>
+            {/* Signature cobalt & crimson Acela nose livery stripes */}
+            <mesh position={[0, 0.34, -1.25]}>
+              <boxGeometry args={[dims.width * 0.96, 0.14, 2.25]} />
+              <meshStandardMaterial color="#1d3b66" metalness={0.35} roughness={0.36} />
+            </mesh>
+            <mesh position={[0, 0.24, -1.25]}>
+              <boxGeometry args={[dims.width * 0.97, 0.055, 2.28]} />
+              <meshStandardMaterial color="#b91c34" metalness={0.3} roughness={0.36} />
+            </mesh>
+            {/* Twin warm-white LED headlight lenses */}
+            {[-0.86, 0.86].map((hx) => (
+              <mesh key={`hl-${hx}`} position={[hx, 0.42, -2.56]}>
+                <boxGeometry args={[0.38, 0.09, 0.06]} />
+                <meshBasicMaterial color="#fff3cf" toneMapped={false} />
+              </mesh>
+            ))}
+          </group>
+          {/* Brushed rear vestibule fairing */}
+          <mesh position={[0, 0.9, dims.backZ + 0.35]}>
+            <boxGeometry args={[dims.width * 0.98, 1.72, 0.65]} />
+            <meshStandardMaterial color="#cbd3df" metalness={0.48} roughness={0.32} />
+          </mesh>
+          {/* Twin steel railway tracks & dark timber sleepers */}
+          {[-0.72, 0.72].map((rx) => (
+            <mesh key={`rail-${rx}`} position={[rx, -0.14, centerZ]}>
+              <boxGeometry args={[0.09, 0.11, dims.length + 4.8]} />
+              <meshStandardMaterial color="#7d8796" metalness={0.82} roughness={0.32} />
+            </mesh>
+          ))}
+          {Array.from({ length: Math.floor((dims.length + 4.2) / 0.85) }, (_, i) => (
+            <mesh key={`tie-${i}`} position={[0, -0.22, dims.frontZ - 2.0 + i * 0.85]}>
+              <boxGeometry args={[2.35, 0.09, 0.22]} />
+              <meshStandardMaterial color="#3c2f24" roughness={0.92} />
+            </mesh>
+          ))}
+          {/* Crushed-stone ballast roadbed & sunlit meadow ground slab */}
+          <mesh position={[0, -0.27, centerZ]} receiveShadow>
+            <boxGeometry args={[4.4, 0.08, dims.length + 7.5]} />
+            <meshStandardMaterial color="#4a4642" roughness={0.95} />
+          </mesh>
+          <mesh position={[0, -0.34, centerZ]} receiveShadow>
+            <boxGeometry args={[48, 0.12, dims.length + 34]} />
+            <meshStandardMaterial color="#3a4c3b" roughness={0.96} />
+          </mesh>
+        </group>
       )}
 
       <InstancedCabinSeats

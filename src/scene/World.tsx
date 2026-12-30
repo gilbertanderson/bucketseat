@@ -12,6 +12,7 @@ import { VenueScene } from './VenueScene';
 import { LoungePanel, SeatPanel, ShowPanels } from './VRPanels';
 import { createShowAudio } from './audio';
 import { HALL } from './palette';
+import { VenueEnvironmentMap } from '../three/AssetRendering';
 
 const up = new Vector3(0, 1, 0);
 
@@ -220,6 +221,7 @@ function VRWorld() {
       {seat ? (
         <>
           <color attach="background" args={[HALL.bg]} />
+          <VenueEnvironmentMap template={VENUE.id === 'stadium' ? 'stadium' : VENUE.id === 'arena' ? 'arena' : 'hall'} />
           <VenueScene feedSource />
           {!hidden && <SeatScreen />}
           <XROrigin position={[seat.x, seat.y + EYE_HEIGHT - head, seat.z]} rotation-y={seat.yaw}>
@@ -256,6 +258,7 @@ function FlatWorld() {
     <>
       <color attach="background" args={[HALL.bg]} />
       <fog attach="fog" args={[HALL.bg, near, far]} />
+      <VenueEnvironmentMap template={VENUE.id === 'stadium' ? 'stadium' : VENUE.id === 'arena' ? 'arena' : 'hall'} />
       <VenueScene feedSource />
       <SeatScreen side={innerWidth > 760 ? -1 : 1} />
       <FlatCamera />

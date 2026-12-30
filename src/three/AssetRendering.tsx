@@ -366,7 +366,7 @@ export function WallSconceAsset({ positions }: { positions: SconcePlacement[] })
                 <meshBasicMaterial
                   map={glowTex}
                   transparent
-                  opacity={0.78}
+                  opacity={0.9}
                   depthWrite={false}
                   blending={THREE.AdditiveBlending}
                   toneMapped={false}

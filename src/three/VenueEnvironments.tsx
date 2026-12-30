@@ -244,7 +244,7 @@ export function StageLightBeams({
         transparent: true,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
+        side: THREE.FrontSide,
         toneMapped: false,
         vertexShader: `
           varying vec2 vUv;
@@ -271,7 +271,7 @@ export function StageLightBeams({
             float feather = pow(ndv, 2.35);
             float core = pow(ndv, 5.2) * 0.38;
             float topFade = smoothstep(1.0, 0.92, vUv.y);
-            float botFade = smoothstep(0.14, 0.52, vUv.y);
+            float botFade = smoothstep(0.03, 0.46, vUv.y);
             float dust = 0.88 + 0.12 * sin(vUv.y * 28.0 - uTime * 1.1 + vUv.x * 12.566);
             float alpha = (feather * 0.16 + core * 0.56) * topFade * botFade * mix(0.03, 0.92, vUv.y) * dust * uOpacity;
             gl_FragColor = vec4(uColor, alpha);
@@ -300,6 +300,8 @@ export function StageLightBeams({
   });
 
   if (opacityScale <= 0.02) return null;
+
+  const coneH = Math.max(4.4, trussY - 1.38);
 
   return (
     <group>
@@ -332,8 +334,8 @@ export function StageLightBeams({
               <meshBasicMaterial color={warmHall ? '#ffe2a8' : i % 2 === 0 ? '#ffe8b0' : '#ff7bc3'} toneMapped={false} />
             </mesh>
             {/* Soft Gaussian-feathered inner + outer volumetric light cone */}
-            <mesh position={[0, -5.8, 0]} material={beamMats[i]} raycast={() => null} renderOrder={5}>
-              <cylinderGeometry args={[0.13, 1.92, 11.6, 22, 1, true]} />
+            <mesh position={[0, -coneH / 2, 0]} material={beamMats[i]} raycast={() => null} renderOrder={5}>
+              <cylinderGeometry args={[0.13, warmHall ? 1.55 : 1.75, coneH, 20, 1, true]} />
             </mesh>
           </group>
         </group>
@@ -630,7 +632,7 @@ export function ConcertArenaEnvironment({
       <group position={[0, 0.72, -1.0]}>
         <mesh receiveShadow>
           <boxGeometry args={[screenW + 2.2, 1.44, 4.4]} />
-          <meshStandardMaterial color="#181322" roughness={0.22} metalness={0.45} />
+          <meshStandardMaterial color="#181322" roughness={0.16} metalness={0.58} />
         </mesh>
         <mesh position={[0, 0.74, 2.2]}>
           <boxGeometry args={[screenW + 1.8, 0.065, 0.09]} />
@@ -639,7 +641,7 @@ export function ConcertArenaEnvironment({
         {/* Center runway catwalk protruding into the GA crowd pit */}
         <mesh position={[0, 0.02, 3.3]} receiveShadow>
           <boxGeometry args={[1.95, 1.4, 2.8]} />
-          <meshStandardMaterial color="#181322" roughness={0.2} metalness={0.5} />
+          <meshStandardMaterial color="#181322" roughness={0.16} metalness={0.58} />
         </mesh>
         <mesh position={[0, 0.73, 4.68]}>
           <boxGeometry args={[1.95, 0.06, 0.08]} />
@@ -734,7 +736,9 @@ export function ConcertArenaEnvironment({
         {[-1, 1].map((side) => (
           <mesh key={`tower-${side}`} position={[side * (screenW * 0.54 + 0.12), 3.65, -1.48]} geometry={trussTowerGeo}>
             <meshStandardMaterial
-              color="#262b3b"
+              color="#3d455e"
+              emissive="#1e1730"
+              emissiveIntensity={0.35}
               metalness={0.74}
               roughness={0.32}
               normalMap={pbr?.metalNor}
@@ -817,7 +821,9 @@ export function ConcertArenaEnvironment({
         {/* Open-lattice aluminum overhead roof lighting trusses */}
         <mesh position={[0, 7.18, 1.35]} geometry={trussMainGeo}>
           <meshStandardMaterial
-            color="#2c3144"
+            color="#3d455e"
+            emissive="#1e1730"
+            emissiveIntensity={0.35}
             metalness={0.76}
             roughness={0.3}
             normalMap={pbr?.metalNor}
@@ -826,7 +832,9 @@ export function ConcertArenaEnvironment({
         </mesh>
         <mesh position={[0, 7.58, 4.4]} geometry={trussFrontGeo}>
           <meshStandardMaterial
-            color="#2c3144"
+            color="#3d455e"
+            emissive="#1e1730"
+            emissiveIntensity={0.35}
             metalness={0.76}
             roughness={0.3}
             normalMap={pbr?.metalNor}
@@ -979,6 +987,59 @@ export function TheaterHallEnvironment({
     return out;
   }, [width, depth]);
 
+  const cycloramaTex = useMemo(() => {
+    if (typeof document === 'undefined') return null;
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    // Deep warm burgundy-to-amber pleated acoustic orchestra shell gradient
+    const g = ctx.createRadialGradient(256, 130, 30, 256, 128, 320);
+    g.addColorStop(0, '#a8642d');
+    g.addColorStop(0.45, '#59231f');
+    g.addColorStop(1, '#1d0d14');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 512, 256);
+    // Subtle vertical acoustic shell flutes / golden wainscoting ribs
+    for (let x = 0; x < 512; x += 24) {
+      ctx.fillStyle = 'rgba(255, 206, 132, 0.08)';
+      ctx.fillRect(x, 0, 3, 256);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+      ctx.fillRect(x + 12, 0, 4, 256);
+    }
+    // Warm architectural dado horizontal molding band near floor
+    ctx.fillStyle = 'rgba(212, 167, 86, 0.35)';
+    ctx.fillRect(0, 206, 512, 4);
+    ctx.fillStyle = 'rgba(30, 14, 14, 0.48)';
+    ctx.fillRect(0, 210, 512, 46);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }, []);
+
+  const pianoBodyGeo = useMemo(() => {
+    const s = new THREE.Shape();
+    s.moveTo(-0.78, -0.45);
+    s.lineTo(0.78, -0.45);
+    s.lineTo(0.78, 0.12);
+    s.quadraticCurveTo(0.78, 0.45, 0.35, 0.48);
+    s.quadraticCurveTo(0.05, 0.5, -0.05, 0.85);
+    s.quadraticCurveTo(-0.18, 1.32, -0.58, 1.24);
+    s.quadraticCurveTo(-0.78, 1.18, -0.78, 0.65);
+    s.closePath();
+    const g = new THREE.ExtrudeGeometry(s, { depth: 0.32, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 2 });
+    g.rotateX(Math.PI / 2);
+    g.translate(0, 0.32, 0);
+    g.computeVertexNormals();
+    return g;
+  }, []);
+
+  useEffect(() => () => {
+    cycloramaTex?.dispose();
+    pianoBodyGeo.dispose();
+  }, [cycloramaTex, pianoBodyGeo]);
+
   return (
     <group>
       <pointLight position={[0, 4.2, 0.4]} intensity={32} distance={depth + 10} decay={1.6} color="#ffcb85" />
@@ -1000,15 +1061,97 @@ export function TheaterHallEnvironment({
           <boxGeometry args={[screenW + 0.6, 0.055, 0.08]} />
           <meshBasicMaterial color="#ffc973" toneMapped={false} />
         </mesh>
+        {/* Rich burgundy-gold fluted orchestra shell cyclorama */}
         <mesh position={[0, 3.1, -1.45]}>
           <planeGeometry args={[screenW * 0.92, screenH * 1.05]} />
           <meshStandardMaterial
-            map={screenTex ?? undefined}
-            color="#fff0d8"
-            emissive="#c4742a"
-            emissiveIntensity={0.62}
+            map={cycloramaTex ?? screenTex ?? undefined}
+            color="#ffdcb0"
+            emissive="#6e361c"
+            emissiveIntensity={0.42}
+            roughness={0.86}
           />
         </mesh>
+
+        {/* Sculpted glossy black concert grand piano on stage deck */}
+        <group position={[-1.65, 0.71, 0.25]} rotation={[0, 0.38, 0]}>
+          {/* Tapered legs */}
+          {[
+            [-0.58, 0.36, -0.25],
+            [0.58, 0.36, -0.25],
+            [-0.45, 0.36, 0.92],
+          ].map(([lx, ly, lz], idx) => (
+            <mesh key={idx} position={[lx, ly, lz]}>
+              <cylinderGeometry args={[0.045, 0.028, 0.72, 8]} />
+              <meshStandardMaterial color="#0e0c10" metalness={0.5} roughness={0.22} />
+            </mesh>
+          ))}
+          {/* Curved grand piano case & white ivory keys */}
+          <mesh position={[0, 0.72, 0]} geometry={pianoBodyGeo}>
+            <meshStandardMaterial color="#100e14" metalness={0.55} roughness={0.18} />
+          </mesh>
+          <mesh position={[0, 0.74, -0.49]}>
+            <boxGeometry args={[1.38, 0.07, 0.14]} />
+            <meshStandardMaterial color="#f5efe6" roughness={0.35} />
+          </mesh>
+          {/* Propped concert lid & brass lid stick */}
+          <mesh position={[0, 1.38, -0.02]} rotation={[0, 0, -0.42]}>
+            <boxGeometry args={[1.52, 0.035, 1.25]} />
+            <meshStandardMaterial color="#121017" metalness={0.58} roughness={0.16} />
+          </mesh>
+          <mesh position={[0.56, 1.14, 0.12]} rotation={[0, 0, -0.1]}>
+            <cylinderGeometry args={[0.012, 0.012, 0.62, 6]} />
+            <meshStandardMaterial color="#d4a756" metalness={0.85} roughness={0.22} />
+          </mesh>
+        </group>
+
+        {/* Brass-trimmed conductor's podium + music stand */}
+        <group position={[0.35, 0.71, 0.95]}>
+          <mesh position={[0, 0.11, 0]}>
+            <boxGeometry args={[1.15, 0.22, 0.95]} />
+            <meshStandardMaterial color="#3c241b" map={pbr?.walnutDiff} roughness={0.56} />
+          </mesh>
+          <mesh position={[0, 0.225, 0.46]}>
+            <boxGeometry args={[1.12, 0.025, 0.03]} />
+            <meshStandardMaterial color="#d4a756" metalness={0.85} roughness={0.2} />
+          </mesh>
+          <mesh position={[0, 0.68, -0.25]}>
+            <cylinderGeometry args={[0.018, 0.022, 0.92, 6]} />
+            <meshStandardMaterial color="#1e1b22" metalness={0.68} roughness={0.32} />
+          </mesh>
+          <mesh position={[0, 1.12, -0.25]} rotation={[-0.45, 0, 0]}>
+            <boxGeometry args={[0.48, 0.3, 0.02]} />
+            <meshStandardMaterial color="#1a171f" roughness={0.6} />
+          </mesh>
+          <mesh position={[0, 1.25, -0.21]}>
+            <boxGeometry args={[0.26, 0.028, 0.04]} />
+            <meshBasicMaterial color="#ffd78a" toneMapped={false} />
+          </mesh>
+        </group>
+
+        {/* 4 semicircle symphony music stands with warm amber stand lights */}
+        {[
+          [1.65, 0.42, -0.32],
+          [2.45, 0.18, -0.58],
+          [0.92, -0.22, -0.15],
+          [-0.55, -0.42, 0.15],
+        ].map(([sx, sz, ry], idx) => (
+          <group key={idx} position={[sx, 0.71, sz]} rotation={[0, ry, 0]}>
+            <mesh position={[0, 0.45, 0]}>
+              <cylinderGeometry args={[0.012, 0.015, 0.9, 6]} />
+              <meshStandardMaterial color="#1f1c24" metalness={0.7} roughness={0.3} />
+            </mesh>
+            <mesh position={[0, 0.89, 0]} rotation={[-0.45, 0, 0]}>
+              <boxGeometry args={[0.38, 0.25, 0.018]} />
+              <meshStandardMaterial color="#1a171f" roughness={0.65} />
+            </mesh>
+            <mesh position={[0, 0.99, 0.04]}>
+              <boxGeometry args={[0.22, 0.024, 0.032]} />
+              <meshBasicMaterial color="#ffd78a" toneMapped={false} />
+            </mesh>
+          </group>
+        ))}
+
         {/* Gilded proscenium arch + decorative crown molding */}
         <mesh position={[0, screenH * 1.05 + 1.0, -0.5]}>
           <boxGeometry args={[screenW + 2.0, 0.46, 0.48]} />
@@ -1044,7 +1187,7 @@ export function TheaterHallEnvironment({
         ))}
       </group>
 
-      <StageHazeLayer width={screenW * 1.2} height={5.2} baseZ={-1.5} baseY={3.2} opacityScale={immersion.beamOpacity * 0.25} />
+      <StageHazeLayer width={screenW * 1.2} height={5.2} baseZ={-1.5} baseY={3.2} opacityScale={immersion.beamOpacity * 0.18} />
       <StageLightBeams width={screenW * 0.9} trussY={6.9} trussZ={0.2} opacityScale={immersion.beamOpacity} warmHall />
 
       {showShell && (

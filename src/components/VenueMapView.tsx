@@ -30,6 +30,7 @@ interface Props {
   activeOccurrenceId: string | null;
   activeOfferId: string | null;
   selectedSeatIds: string[];
+  activeSportsSection?: string | null;
   zoomedSeatId: string | null;
   watchlistIds: string[];
   onOpenOccurrence: (occId: string, offerId?: string) => void;
@@ -53,6 +54,7 @@ export function VenueMapView({
   activeOccurrenceId,
   activeOfferId,
   selectedSeatIds,
+  activeSportsSection = null,
   zoomedSeatId,
   watchlistIds,
   onOpenOccurrence,
@@ -264,6 +266,7 @@ export function VenueMapView({
             activeOccurrenceId={activeOccurrenceId}
             activeOfferId={activeOfferId}
             selectedSeatIds={selectedSeatIds}
+            activeSportsSection={activeSportsSection}
             zoomedSeatId={zoomedSeatId}
             watchlistIds={watchlistIds}
             onOpenOccurrence={onOpenOccurrence}

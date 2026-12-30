@@ -28,8 +28,9 @@ export function FeedCameras() {
   }, [cams, look, eventId]);
 
   useFrame((state) => {
-    const { feed, quality, viewSeat, picked } = useStore.getState();
+    const { feed, quality, viewSeat, picked, reducedMotion } = useStore.getState();
     frame.current++;
+    if (reducedMotion && frame.current > 1) return;
     if (quality === 'low' && frame.current % 2) return;
     const cam = cams[feed];
     if (feed === 'section') {

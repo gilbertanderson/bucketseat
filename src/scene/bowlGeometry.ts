@@ -8,9 +8,10 @@ function quads(out: number[], a: [number, number, number], b: [number, number, n
   out.push(...a, ...b, ...c, ...a, ...c, ...d);
 }
 
-function finish(pos: number[]) {
+function finish(pos: number[], uv?: number[]) {
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  if (uv) g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
   g.computeVertexNormals();
   return g;
 }
@@ -37,17 +38,21 @@ export function tieredBowl(base: RoundedRect, rows: number, depth: number, y0: n
   return finish(pos);
 }
 
-/** A vertical wall following a loop, from y0 to y1. */
-export function loopWall(rr: RoundedRect, y0: number, y1: number, include?: (p: Pt) => boolean) {
+/** A vertical wall following a loop, from y0 to y1, with arc-length UVs. */
+export function loopWall(rr: RoundedRect, y0: number, y1: number, include?: (p: Pt) => boolean, uRepeats = 8) {
   const pos: number[] = [];
+  const uv: number[] = [];
   const P = perimeter(rr);
   for (let k = 0; k < SAMPLES; k++) {
     const a = loopPoint(rr, (k / SAMPLES) * P);
     const b = loopPoint(rr, ((k + 1) / SAMPLES) * P);
     if (include && !(include(a) && include(b))) continue;
     quads(pos, [a.x, y0, a.z], [b.x, y0, b.z], [b.x, y1, b.z], [a.x, y1, a.z]);
+    const u0 = (k / SAMPLES) * uRepeats;
+    const u1 = ((k + 1) / SAMPLES) * uRepeats;
+    uv.push(u0, 0, u1, 0, u1, 1, u0, 0, u1, 1, u0, 1);
   }
-  return finish(pos);
+  return finish(pos, uv);
 }
 
 /** A flat band between two loops at height y (a concourse, or the underside of a deck). */

@@ -10,6 +10,7 @@ import { AvailabilityChip, SourceButton } from './AvailabilityChip';
 import { PlaneIcon, TrainIcon } from './HorizonIcons';
 import { SeatMapPicker } from './SeatMapPicker';
 import { SourcePill } from './SourcePill';
+import { SportsBowlPicker } from './SportsBowlStudio';
 
 interface Props {
   title: string;
@@ -21,6 +22,7 @@ interface Props {
   activeOccurrenceId: string | null;
   activeOfferId: string | null;
   selectedSeatIds: string[];
+  activeSportsSection?: string | null;
   zoomedSeatId: string | null;
   compareSeatIds?: string[];
   watchlistIds: string[];
@@ -72,6 +74,7 @@ export function OccurrenceCard({
   activeOccurrenceId,
   activeOfferId,
   selectedSeatIds,
+  activeSportsSection = null,
   zoomedSeatId,
   compareSeatIds = [],
   watchlistIds,
@@ -238,7 +241,16 @@ export function OccurrenceCard({
                           </Box>
 
                           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
-                            {seatMapOffer ? (
+                            {occ.category === 'sports' ? (
+                              <Button
+                                size="small"
+                                variant={isExpanded ? 'contained' : 'outlined'}
+                                data-testid={`pick-section-${occ.id}`}
+                                onClick={() => (isExpanded ? onCloseOccurrence() : onOpenOccurrence(occ.id, primaryOffer.providerId))}
+                              >
+                                {isExpanded ? 'Hide bowl map' : 'Pick section'}
+                              </Button>
+                            ) : seatMapOffer ? (
                               <Button
                                 size="small"
                                 variant={isExpanded ? 'contained' : 'outlined'}
@@ -249,7 +261,7 @@ export function OccurrenceCard({
                             ) : (
                               <SourceButton source={primaryOffer.source} action="View tickets on" />
                             )}
-                            {onOpenVenue3D && (
+                            {onOpenVenue3D && occ.category !== 'sports' && (
                               <Button
                                 size="small"
                                 variant="outlined"
@@ -286,22 +298,31 @@ export function OccurrenceCard({
           })}
         </Box>
 
-        {/* Expanded simple 2D seat picker (selecting any open seat launches the 70/30 Split 3D Studio) */}
+        {/* Expanded progressive 2D->3D picker: Sports bowl map vs standard seat grid */}
         {activeOcc && activeOffer && (
-          <SeatMapPicker
-            occurrence={activeOcc}
-            offer={activeOffer}
-            partySize={partySize}
-            selectedSeatIds={selectedSeatIds}
-            zoomedSeatId={zoomedSeatId}
-            compareSeatIds={compareSeatIds}
-            watching={watchlistIds.includes(activeOcc.id)}
-            onSelectSeat={onSelectSeat}
-            onPickBest={onPickBest}
-            onExitZoom={onExitZoom}
-            onClose={onCloseOccurrence}
-            onToggleWatchlist={() => onToggleWatchlist(activeOcc.id)}
-          />
+          activeOcc.category === 'sports' ? (
+            <SportsBowlPicker
+              occurrence={activeOcc}
+              offer={activeOffer}
+              initialSection={activeSportsSection}
+              onClose={onCloseOccurrence}
+            />
+          ) : (
+            <SeatMapPicker
+              occurrence={activeOcc}
+              offer={activeOffer}
+              partySize={partySize}
+              selectedSeatIds={selectedSeatIds}
+              zoomedSeatId={zoomedSeatId}
+              compareSeatIds={compareSeatIds}
+              watching={watchlistIds.includes(activeOcc.id)}
+              onSelectSeat={onSelectSeat}
+              onPickBest={onPickBest}
+              onExitZoom={onExitZoom}
+              onClose={onCloseOccurrence}
+              onToggleWatchlist={() => onToggleWatchlist(activeOcc.id)}
+            />
+          )
         )}
       </CardContent>
     </Card>

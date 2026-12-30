@@ -11,20 +11,17 @@ import Select from '@mui/material/Select';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useCallback, useEffect, useState } from 'react';
-import { buildDemoSeatMap } from '../../shared/demoData';
-import type {
-  AggregatedOccurrence,
-  AvailabilityStatus,
-  ProviderId,
-  SeatMapGrid,
-  SeatQualitySummary,
-} from '../../shared/schema';
-import { analyzeSeatMap, statusFromSeatSummary } from '../../shared/scoring';
+import type { AggregatedOccurrence } from '../../shared/schema';
+import {
+  MCP_TOKEN_STORAGE_KEY,
+  MCP_URL_STORAGE_KEY,
+  resolveOmniboxInput,
+} from '../data/mcpClient';
 
 type SessionMode = 'auto' | 'cdp' | 'playwright' | 'api_only';
 
-const MCP_URL_STORAGE_KEY = 'bucketseat.mcp.bridgeUrl.v1';
-const MCP_TOKEN_STORAGE_KEY = 'bucketseat.mcp.token.v1';
+const SAMPLE_SPURS_URL =
+  'https://www.stubhub.com/san-antonio-spurs-san-antonio-tickets-12-27-2026/event/161713862/?quantity=2&sections=149077&ticketClasses=329';
 
 export interface OpenTicketingTab {
   tabId: string;
@@ -33,28 +30,6 @@ export interface OpenTicketingTab {
   providerId: string;
   providerName: string;
   venueTemplate: string;
-}
-
-interface McpInspectResponse {
-  outcome: 'ok' | 'cached' | 'captcha_blocked' | 'session_required' | 'degraded' | 'denied';
-  providerId?: Exclude<ProviderId, 'tmdb' | 'bucketseat_estimate'>;
-  providerName?: string;
-  transport?: 'mcp' | 'api' | 'playwright_session' | 'chrome_cdp' | 'demo';
-  title?: string;
-  venueName?: string;
-  bookingUrl?: string;
-  status?: AvailabilityStatus;
-  seatMap?: SeatMapGrid;
-  seatSummary?: SeatQualitySummary;
-  checkedAt?: string;
-  message?: string;
-  budget?: {
-    role: string;
-    callsUsed: number;
-    callsLimit: number;
-    estimatedCostUsd: number;
-    budgetLimitUsd: number;
-  };
 }
 
 /**
@@ -107,76 +82,17 @@ export function consumeMcpLaunchParams(): { bridgeUrl: string; token: string; ha
 
 interface Props {
   partySize: number;
-  onLoadedOccurrence: (occ: AggregatedOccurrence) => void;
-}
-
-function buildOccurrenceFromMcp(res: McpInspectResponse, partySize: number): AggregatedOccurrence | null {
-  if (!res.seatMap || !res.providerId) return null;
-  const summary = res.seatSummary ?? analyzeSeatMap(res.seatMap, partySize);
-  const status = res.status ?? statusFromSeatSummary(summary, partySize);
-  const nowIso = res.checkedAt ?? new Date().toISOString();
-  const isConcert = res.seatMap.venueTemplate === 'arena' || res.seatMap.venueTemplate === 'hall';
-  const openPrices = res.seatMap.cells
-    .filter((c) => c.state === 'open' && typeof c.price === 'number')
-    .map((c) => c.price as number);
-  const minPrice = openPrices.length ? Math.min(...openPrices) : null;
-  const maxPrice = openPrices.length ? Math.max(...openPrices) : null;
-
-  return {
-    id: `mcp-${res.providerId}-${Date.now()}`,
-    category: isConcert ? 'concert' : 'movie',
-    title: res.title || `${res.providerName || 'Live'} Seat Map`,
-    formatTags: [res.transport === 'chrome_cdp' ? 'Chrome CDP' : res.transport === 'demo' ? 'MCP Demo' : 'Live MCP'],
-    venue: {
-      id: `mcp-venue-${res.providerId}`,
-      name: res.venueName || res.providerName || 'Live Venue',
-      chain: res.providerName,
-      address: 'Read-only live ticketing lookup',
-      city: 'Austin',
-      state: 'TX',
-      postalCode: '78724',
-      lat: 30.2672,
-      lng: -97.7431,
-      distanceMiles: 0,
-      venueTemplate: res.seatMap.venueTemplate,
-    },
-    startsAtLocal: nowIso,
-    startsAtUtc: nowIso,
-    dateKey: nowIso.slice(0, 10),
-    metadataSource: res.seatMap.source,
-    offers: [
-      {
-        providerId: res.providerId,
-        providerName: res.providerName || 'Live Ticketing',
-        tier: 'seat_map',
-        status,
-        listingCount: null,
-        seatSummary: summary,
-        seatMap: res.seatMap,
-        minPrice,
-        maxPrice,
-        medianPrice: minPrice,
-        priceBasis: res.seatMap.source.priceBasis ?? 'unknown',
-        currency: 'USD',
-        bookingUrl: res.bookingUrl || res.seatMap.source.sourceUrl || 'https://github.com/gilbertanderson/bucketseat-mcp',
-        checkedAt: nowIso,
-        source: res.seatMap.source,
-      },
-    ],
-    bestStatus: status,
-    bestMinPrice: minPrice,
-    bestPriceOfferId: res.providerId,
-    meetsPartySize: summary.maxAdjacentRun >= partySize,
-    hasConflict: false,
-  };
+  existingOccurrences?: AggregatedOccurrence[];
+  onLoadedOccurrence: (occ: AggregatedOccurrence, initialSection?: string | null) => void;
+  onMatchedOccurrence?: (occurrenceId: string, initialSection?: string | null) => void;
 }
 
 /**
- * Live Ticketing URL / BucketSeat MCP Inspector (strictly read-only):
- * Connects to your local `bucketseat-mcp` FastAPI bridge (via `?mcp=...&token=...` or `cloudflared` HTTPS tunnel)
- * so Web, Meta VR, and Meta Glasses can 1-tap open Atom, Fandango, Alamo, Ticketmaster, or StubHub tabs into 3D/XR.
+ * Live Ticketing URL / Flight / Train / BucketSeat MCP v2 Inspector (strictly read-only):
+ * Connects to your reusable `bucketseat-mcp` FastAPI bridge when configured, with deterministic
+ * offline fallback for demo:// fixtures, flights, trains, and standardized sports bowl previews.
  */
-export function LiveUrlInspector({ partySize, onLoadedOccurrence }: Props) {
+export function LiveUrlInspector({ partySize, existingOccurrences, onLoadedOccurrence, onMatchedOccurrence }: Props) {
   const [url, setUrl] = useState('');
   const [sessionMode, setSessionMode] = useState<SessionMode>('auto');
   const [bridgeUrl, setBridgeUrl] = useState<string>(() => {
@@ -204,7 +120,7 @@ export function LiveUrlInspector({ partySize, onLoadedOccurrence }: Props) {
     bookingUrl?: string;
   } | null>(null);
 
-  const effectiveBridge = bridgeUrl.trim().replace(/\/$/, '') || (import.meta.env.DEV ? '' : null);
+  const effectiveBridge = bridgeUrl.trim().replace(/\/$/, '');
 
   const authHeaders = useCallback((): Record<string, string> => {
     const h: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -213,7 +129,7 @@ export function LiveUrlInspector({ partySize, onLoadedOccurrence }: Props) {
   }, [apiToken]);
 
   const fetchOpenTabs = useCallback(async () => {
-    if (effectiveBridge === null) return;
+    if (!effectiveBridge) return;
     setTabsLoading(true);
     try {
       const res = await fetch(`${effectiveBridge}/api/mcp/tabs`, { headers: authHeaders() });
@@ -231,7 +147,7 @@ export function LiveUrlInspector({ partySize, onLoadedOccurrence }: Props) {
   }, [effectiveBridge, authHeaders]);
 
   useEffect(() => {
-    if (effectiveBridge !== null && apiToken.trim()) {
+    if (effectiveBridge && apiToken.trim()) {
       void fetchOpenTabs();
     }
   }, [effectiveBridge, apiToken, fetchOpenTabs]);
@@ -256,91 +172,30 @@ export function LiveUrlInspector({ partySize, onLoadedOccurrence }: Props) {
     setLoading(true);
     setFeedback(null);
 
-    // Offline / static GitHub Pages instant preview for explicit `demo://` fixtures
-    if (clean.startsWith('demo://') && effectiveBridge === null) {
-      const isConcert = clean.includes('concert') || clean.includes('arena');
-      const nowIso = new Date().toISOString();
-      const baseGrid = buildDemoSeatMap({
-        id: `mcp-demo-${isConcert ? 'concert' : 'cinema'}`,
-        rows: 8,
-        cols: isConcert ? 12 : 13,
-        pattern: 'plenty',
-        basePrice: isConcert ? 95 : 18.5,
-        screenLabel: isConcert ? 'STAGE' : 'DOLBY SCREEN',
-        source: {
-          providerId: 'demo',
-          label: 'MCP Demo',
-          fullName: 'BucketSeat MCP Demo Fixture',
-          supplied: ['sample seat map', 'sightline score'],
-          tier: 'seat_map',
-          checkedAt: nowIso,
-          fromCache: false,
-          sourceUrl: 'https://github.com/gilbertanderson/bucketseat-mcp',
-          transport: 'demo',
-        },
-      });
-      const grid: SeatMapGrid = { ...baseGrid, venueTemplate: isConcert ? 'arena' : 'cinema' };
-      const occ = buildOccurrenceFromMcp(
-        {
-          outcome: 'ok',
-          providerId: 'demo',
-          providerName: 'BucketSeat MCP Demo',
-          transport: 'demo',
-          title: isConcert ? 'Khruangbin — Live MCP Demo' : 'Dune: Part Three — Live MCP Demo',
-          venueName: isConcert ? 'Moody Center ATX' : 'Alamo Drafthouse Mueller',
-          bookingUrl: 'https://github.com/gilbertanderson/bucketseat-mcp',
-          seatMap: grid,
-          checkedAt: nowIso,
-        },
-        partySize,
-      );
-      setLoading(false);
-      if (occ) onLoadedOccurrence(occ);
-      return;
-    }
-
-    if (effectiveBridge === null) {
-      setLoading(false);
-      setFeedback({
-        severity: 'info',
-        text: 'Connect your local bucketseat-mcp bridge (via Bridge Settings or ?mcp=https://...&token=... from cloudflared) for live Atom, Fandango, Alamo, Ticketmaster, and StubHub lookups on Meta VR & Meta Glasses.',
-        bookingUrl: clean.startsWith('http') ? clean : undefined,
-      });
-      return;
-    }
-
     try {
-      const res = await fetch(`${effectiveBridge}/api/mcp/inspect`, {
-        method: 'POST',
-        headers: authHeaders(),
-        body: JSON.stringify({ url: clean, partySize, sessionMode: overrideMode ?? sessionMode }),
+      const result = await resolveOmniboxInput(clean, {
+        partySize,
+        bridgeUrl: effectiveBridge,
+        apiToken,
+        sessionMode: overrideMode ?? sessionMode,
+        existingOccurrences,
       });
-      const data = (await res.json()) as McpInspectResponse;
 
-      if ((data.outcome === 'ok' || data.outcome === 'cached') && data.seatMap) {
-        const occ = buildOccurrenceFromMcp(data, partySize);
-        if (occ) {
-          setFeedback({
-            severity: 'success',
-            text: data.budget
-              ? `Loaded via ${data.transport} · Budget: $${data.budget.estimatedCostUsd.toFixed(3)}/$${data.budget.budgetLimitUsd.toFixed(2)} (${data.budget.role})`
-              : `Loaded live seat map via ${data.transport}.`,
-          });
-          onLoadedOccurrence(occ);
-          return;
-        }
+      if (result.ok && result.occurrence) {
+        setFeedback({ severity: result.severity, text: result.message || 'Loaded seat map.', bookingUrl: result.bookingUrl });
+        onLoadedOccurrence(result.occurrence, result.initialSection ?? null);
+        return;
+      }
+      if (result.ok && result.matchedOccurrenceId && onMatchedOccurrence) {
+        setFeedback({ severity: result.severity, text: result.message || 'Opened matching venue.', bookingUrl: result.bookingUrl });
+        onMatchedOccurrence(result.matchedOccurrenceId, result.initialSection ?? null);
+        return;
       }
 
       setFeedback({
-        severity: data.outcome === 'captcha_blocked' ? 'warning' : 'error',
-        text: data.message || `Could not extract live seats (${data.outcome}).`,
-        bookingUrl: data.bookingUrl || (clean.startsWith('http') ? clean : undefined),
-      });
-    } catch (err) {
-      setFeedback({
-        severity: 'warning',
-        text: `Could not reach bucketseat-mcp bridge (${err instanceof Error ? err.message : 'offline'}). Start it with: bucketseat-mcp --transport bridge --port 8788`,
-        bookingUrl: clean.startsWith('http') ? clean : undefined,
+        severity: result.severity,
+        text: result.message || 'Could not resolve input.',
+        bookingUrl: result.bookingUrl || (clean.startsWith('http') ? clean : undefined),
       });
     } finally {
       setLoading(false);
@@ -357,10 +212,10 @@ export function LiveUrlInspector({ partySize, onLoadedOccurrence }: Props) {
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 1 }}>
         <Box>
           <Typography variant="subtitle2" sx={{ fontFamily: 'var(--font-display)', fontWeight: 700 }}>
-            Live Seat Lookup (BucketSeat MCP · Read-Only)
+            Live Seat Lookup (BucketSeat MCP v2 · Read-Only)
           </Typography>
           <Typography variant="caption" color="text.secondary">
-            1-tap an open Atom, Fandango, Alamo, Ticketmaster, or StubHub tab — or paste a URL — to preview open seats in 3D / Meta VR / Meta Glasses.
+            Paste a StubHub/Ticketmaster/Alamo URL, flight code (DL402), or train number (Acela 2154) — or 1-tap an open tab.
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', gap: 0.6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -379,6 +234,30 @@ export function LiveUrlInspector({ partySize, onLoadedOccurrence }: Props) {
             label="Try demo://concert"
             data-testid="mcp-demo-concert"
             onClick={() => void inspectUrl('demo://concert')}
+          />
+          <Chip
+            size="small"
+            clickable
+            variant="outlined"
+            label="Try DL402"
+            data-testid="mcp-demo-flight"
+            onClick={() => void inspectUrl('DL402')}
+          />
+          <Chip
+            size="small"
+            clickable
+            variant="outlined"
+            label="Try Acela 2154"
+            data-testid="mcp-demo-train"
+            onClick={() => void inspectUrl('Acela 2154')}
+          />
+          <Chip
+            size="small"
+            clickable
+            variant="outlined"
+            label="Try Spurs URL"
+            data-testid="mcp-demo-spurs"
+            onClick={() => void inspectUrl(SAMPLE_SPURS_URL)}
           />
           <Chip
             size="small"
@@ -466,7 +345,7 @@ export function LiveUrlInspector({ partySize, onLoadedOccurrence }: Props) {
         <TextField
           size="small"
           fullWidth
-          placeholder="https://www.atomtickets.com/... or https://www.fandango.com/..."
+          placeholder="Ticket URL, DL402, Acela 2154, or demo://cinema"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           slotProps={{ htmlInput: { 'aria-label': 'Live ticketing URL' } }}

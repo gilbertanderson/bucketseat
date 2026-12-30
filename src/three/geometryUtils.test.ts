@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   buildBlendedWingletGeometry,
+  buildBoeing737CutawayGeometries,
   buildCurvedFuselageWallGeometry,
   buildFlutedCurtainGeometry,
   buildOpenLatticeTrussGeometry,
@@ -94,5 +95,36 @@ describe('procedural sculpted geometry builders', () => {
     assertValidGeometry(buildOpenLatticeTrussGeometry(10, 0.36, 0.36, 12, 'x'));
     assertValidGeometry(buildCheeringPatronGeometry());
     assertValidGeometry(buildPerformerSilhouetteGeometry());
+  });
+
+  it('builds Boeing 737 cutaway silhouette geometries with proper nose, tail, and dorsal fin bounds', () => {
+    const frontZ = 0.25;
+    const backZ = 12.0;
+    const cutawayTopY = 1.5;
+    const b737 = buildBoeing737CutawayGeometries({
+      halfW: 1.78,
+      frontZ,
+      backZ,
+      wingStartZ: 4.5,
+      wingEndZ: 8.2,
+      cutawayTopY,
+    });
+
+    b737.noseCone.computeBoundingBox();
+    b737.tailCone.computeBoundingBox();
+    b737.verticalFin.computeBoundingBox();
+
+    expect(b737.noseCone.boundingBox!.min.z).toBeLessThan(frontZ - 2.0);
+    expect(b737.tailCone.boundingBox!.max.z).toBeGreaterThan(backZ + 2.5);
+    expect(b737.verticalFin.boundingBox!.max.y).toBeGreaterThan(cutawayTopY + 2.0);
+
+    assertValidGeometry(b737.fuselageBelly);
+    assertValidGeometry(b737.noseCone);
+    assertValidGeometry(b737.cockpitGlass);
+    assertValidGeometry(b737.tailCone);
+    assertValidGeometry(b737.verticalFin);
+    assertValidGeometry(b737.horizontalStab);
+    assertValidGeometry(b737.apuNozzle);
+    assertValidGeometry(b737.cutawayRim);
   });
 });
